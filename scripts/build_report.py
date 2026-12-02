@@ -290,7 +290,7 @@ def _quant_usgs_kddc_match(sweep: DualPolSweep, turbines: list[dict]) -> list[di
 # =============================================================================
 
 
-def _fig_to_b64(fig: plt.Figure, dpi: int = 155) -> str:
+def _fig_to_b64(fig: plt.Figure, dpi: int = 190) -> str:
     buf = BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, facecolor="#FFFFFF", bbox_inches="tight", pad_inches=0.12)
     plt.close(fig)
@@ -1244,11 +1244,42 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .primer-text li { margin-bottom: 7px; }
   .primer-text li:last-child { margin-bottom: 0; }
   .primer-media {
+    position: relative;
     background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 10px 10px 8px;
     box-shadow: var(--shadow);
+    cursor: zoom-in;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  }
+  .primer-media:hover {
+    border-color: var(--accent);
+    box-shadow: 0 6px 20px rgba(30, 77, 140, 0.12);
+    transform: translateY(-1px);
+  }
+  .primer-media::after {
+    content: "⤢ Click to enlarge";
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    font-family: "Inter", sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    color: #1E4D8C;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #C9C4B8;
+    border-radius: 999px;
+    padding: 2px 9px;
+    pointer-events: none;
+    opacity: 0.82;
+    transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+  .primer-media:hover::after {
+    opacity: 1;
+    background: #1E4D8C;
+    color: #FFFFFF;
+    border-color: #1E4D8C;
   }
   .primer-media img, .primer-media svg {
     display: block;
@@ -1263,6 +1294,86 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-size: 12px;
     line-height: 1.45;
     color: #5C6778;
+  }
+
+  /* Lightbox Modal */
+  .lightbox-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(22, 27, 34, 0.76);
+    backdrop-filter: blur(5px);
+  }
+  .lightbox-overlay.open { display: flex; }
+  .lightbox-dialog {
+    position: relative;
+    background: #FFFFFF;
+    color: #161B22;
+    border: 1px solid #C9C4B8;
+    border-radius: 14px;
+    padding: 16px 18px 14px;
+    max-width: min(94vw, 1380px);
+    max-height: 92vh;
+    width: auto;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  }
+  .lightbox-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .lightbox-hint {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11.5px;
+    color: #5C6778;
+  }
+  .lightbox-close {
+    cursor: pointer;
+    background: #F2F0EA;
+    color: #161B22;
+    border: 1px solid #C9C4B8;
+    border-radius: 8px;
+    padding: 4px 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .lightbox-close:hover { background: #1E4D8C; color: #FFFFFF; border-color: #1E4D8C; }
+  .lightbox-body {
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .lightbox-body img {
+    max-width: 100%;
+    max-height: 76vh;
+    width: auto;
+    height: auto;
+    display: block;
+    border-radius: 6px;
+  }
+  .lightbox-body svg {
+    width: min(88vw, 1180px);
+    max-height: 76vh;
+    height: auto;
+    display: block;
+    border-radius: 6px;
+  }
+  .lightbox-caption {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #E8E5DD;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #364152;
   }
 
   footer {
@@ -1345,7 +1456,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <figure class="primer-media" style="margin:0;">
           <img src="__IMG_REAL_VS_MOD__" alt="Real NOAA S-Band KFWS bow echo vs forward-modeled X-Band rain shadow" />
           <figcaption class="primer-caption">
-            <strong>Real S-Band &rarr; Forward-Modeled X-Band (`KFWS`, 2024-05-28 11:21Z):</strong> Authentic NOAA S-band storm reflectivity (left) passed through two-way 9.4 GHz rain physics yields the heavily attenuated X-band observation (right), where 27.1% of severe $\ge 40\text{ dBZ}$ gates vanish inside the red blind-zone contour.
+            <strong>Real S-Band &rarr; Forward-Modeled X-Band (<code>KFWS</code>, 2024-05-28 11:21Z):</strong> Authentic NOAA S-band storm reflectivity (left) passed through two-way 9.4 GHz rain physics yields the heavily attenuated X-band observation (right), where 27.1% of severe $\ge 40\text{ dBZ}$ gates vanish inside the red blind-zone contour.
           </figcaption>
         </figure>
       </div>
@@ -1478,7 +1589,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <figure class="primer-media" style="margin:0;">
           <img src="__IMG_USGS_PROOF__" alt="KDDC Dodge City radar reflectivity overlaid with USGS wind turbines and NOAA SPC tornado and hail reports" />
           <figcaption class="primer-caption">
-            <strong>Direct Ground-Truth Match (`KDDC`, 2016-05-24 23:28Z):</strong> Black dots = real USGS wind turbines built &le; 2016; red triangles = NOAA SPC tornadoes (`23:30Z` 7 SW Dodge City); green diamonds = giant hail up to 5.00&Prime;. Every bright clutter cluster maps directly onto a real wind farm.
+            <strong>Direct Ground-Truth Match (<code>KDDC</code>, 2016-05-24 23:28Z):</strong> Black dots = real USGS wind turbines built &le; 2016; red triangles = NOAA SPC tornadoes (<code>23:30Z</code> 7 SW Dodge City); green diamonds = giant hail up to 5.00&Prime;. Every bright clutter cluster maps directly onto a real wind farm.
           </figcaption>
         </figure>
       </div>
@@ -1867,6 +1978,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <span>Data sources: NOAA NEXRAD Level-II (AWS Open Data) &middot; USGS USWTDB &middot; NOAA SPC Storm Reports</span>
   </footer>
 </main>
+
+<!-- Click-to-Enlarge Lightbox Modal for Overview Plots & Diagrams -->
+<div id="imgLightbox" class="lightbox-overlay" role="dialog" aria-modal="true" aria-label="Enlarged figure view">
+  <div class="lightbox-dialog">
+    <div class="lightbox-bar">
+      <span class="lightbox-hint">Enlarged View &middot; Press Esc or click outside to close</span>
+      <button type="button" id="lightboxClose" class="lightbox-close">&times; Close</button>
+    </div>
+    <div id="lightboxBody" class="lightbox-body"></div>
+    <div id="lightboxCaption" class="lightbox-caption"></div>
+  </div>
+</div>
 
 <script id="report-data" type="application/json">__REPORT_DATA_JSON__</script>
 <script>
@@ -2552,6 +2675,53 @@ document.getElementById("themeToggle").addEventListener("click", () => {
 });
 
 renderAll();
+
+// Click-to-enlarge Lightbox for overview figures (PNGs & inline SVGs)
+(function initLightbox() {
+  const overlay = document.getElementById("imgLightbox");
+  const body = document.getElementById("lightboxBody");
+  const cap = document.getElementById("lightboxCaption");
+  const closeBtn = document.getElementById("lightboxClose");
+
+  function openFigure(fig) {
+    body.innerHTML = "";
+    const media = fig.querySelector("img, svg");
+    if (!media) return;
+    body.appendChild(media.cloneNode(true));
+    const fc = fig.querySelector("figcaption");
+    cap.innerHTML = fc ? fc.innerHTML : "";
+    overlay.classList.add("open");
+    document.body.style.overflow = "hidden";
+    closeBtn.focus();
+  }
+
+  function closeLightbox() {
+    overlay.classList.remove("open");
+    document.body.style.overflow = "";
+    body.innerHTML = "";
+  }
+
+  document.querySelectorAll(".primer-media").forEach(fig => {
+    fig.setAttribute("tabindex", "0");
+    fig.setAttribute("role", "button");
+    fig.setAttribute("aria-label", "Click to enlarge figure");
+    fig.addEventListener("click", () => openFigure(fig));
+    fig.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openFigure(fig);
+      }
+    });
+  });
+
+  closeBtn.addEventListener("click", closeLightbox);
+  overlay.addEventListener("click", e => {
+    if (e.target === overlay) closeLightbox();
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && overlay.classList.contains("open")) closeLightbox();
+  });
+})();
 </script>
 </body>
 </html>
