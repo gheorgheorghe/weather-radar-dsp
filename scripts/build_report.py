@@ -977,6 +977,42 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .step-card h4 { margin: 0 0 4px; font-size: 13.8px; }
   .step-card p { margin: 0; color: var(--ink-secondary); }
 
+  /* Track 1 Primer Grid inside Hero */
+  .primer-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 13px;
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border);
+  }
+  .primer-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 13px 15px;
+    font-size: 13.4px;
+    line-height: 1.55;
+  }
+  .primer-card .q-tag {
+    display: inline-block;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 10.8px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 7px;
+    border-radius: 5px;
+    margin-bottom: 6px;
+  }
+  .primer-card h4 { margin: 0 0 5px; font-size: 14.3px; color: var(--ink); }
+  .primer-card p { margin: 0 0 6px; color: var(--ink-secondary); }
+  .primer-card p:last-child { margin-bottom: 0; }
+  .primer-card ul { margin: 4px 0 0; padding-left: 17px; color: var(--ink-secondary); }
+  .primer-card li { margin-bottom: 3px; }
+
   footer {
     margin-top: 48px;
     padding-top: 18px;
@@ -1013,10 +1049,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="eyebrow">8-Week Radar Sprint · Track 1 (Physics-Constrained AI + Software DSP)</div>
     <h1>Physics-Grounded Weather Radar DSP: Attenuation Recovery &amp; Wind-Farm Clutter Excision</h1>
     <p class="lead">
-      A living, reproducible engineering report combining <strong>real public NOAA NEXRAD Level-II dual-pol volumes</strong>,
-      <strong>external USGS wind-turbine &amp; NOAA SPC ground-truth verification</strong>, classical radar DSP baselines
-      (Hitschfeld–Bordan, ZPHI, Dual-Pol Fuzzy-Logic CMD), and leak-free RTX 5070 training datasets preparing for Week 3 AI+Physics models.
+      <strong>Goal of Track 1:</strong> Build a pure-software, physics-constrained AI + DSP engine that solves two high-cost operational failure modes
+      on <strong>pulsed Dual-Polarization Doppler weather radars</strong>: (1) recovering hidden severe storm cores behind heavy X/Ku-band rain attenuation
+      (including <strong>below-MDS blind zones</strong> where classical 1D ZPHI fails), and (2) excising bright spinning wind-turbine clutter
+      <strong>without carving out adjacent giant hail or Tornado Debris Signatures (TDS)</strong>.
     </p>
+
     <div class="kpi-grid">
       <div class="kpi ok">
         <div class="label">External Map Validation</div>
@@ -1037,6 +1075,48 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="label">Day 3 Leak-Free Dataset</div>
         <div class="val">11 Volumes</div>
         <div class="sub">7 Train / 2 Val / 2 Held-Out Test &middot; 531 atten + 1,505 clutter patches &middot; RTX 5070 ready</div>
+      </div>
+    </div>
+
+    <div class="primer-grid">
+      <div class="primer-card">
+        <span class="q-tag">What Is Real vs. Modeled?</span>
+        <h4>Real Weather &amp; Real Clutter — Targeted Physics Forward Models</h4>
+        <p>We are <strong>not simulating weather from scratch</strong>. All 11 storms are real NOAA NEXRAD Level-II S-band volumes, and our held-out <code>KDDC</code> test case contains <strong>real physical wind-farm clutter</strong>.</p>
+        <ul>
+          <li><strong>Forward-modeled attenuation:</strong> S-band (2.8 GHz) barely attenuates in rain, so we treat real S-band storms as unattenuated truth and apply two-way X/Ku-band rain physics ($A_H, \text{PIA}_H, \Phi_{DP}$, MDS) to create exact paired training/test data.</li>
+          <li><strong>Synthetic wind farms (training labels only):</strong> To get pixel-exact clutter masks for training, Day 3 injects KDDC-calibrated synthetic turbine clusters onto clean storms—while keeping untouched real <code>KDDC</code> wind farms as our zero-shot test.</li>
+        </ul>
+      </div>
+
+      <div class="primer-card">
+        <span class="q-tag">Radar Architecture Assumed</span>
+        <h4>Pulsed Dual-Pol Doppler Weather Radar (Not CW)</h4>
+        <p>We do <strong>not</strong> assume Continuous-Wave (CW) or FMCW radar. Everything here targets <strong>ground-based, mechanically scanning, pulsed Dual-Polarization (H+V) Doppler weather radars</strong>:</p>
+        <ul>
+          <li><strong>Truth reference:</strong> NOAA <strong>WSR-88D (NEXRAD)</strong> — pulsed S-band (2.8 GHz, ~10 cm), 0.95&deg; pencil beam, split-cut surveillance/Doppler scans yielding polar moments $(Z, v, Z_{DR}, \rho_{hv}, \Phi_{DP})$ on 0.5&deg; &times; 250 m gates.</li>
+          <li><strong>Target commercial hardware:</strong> Compact <strong>pulsed Dual-Pol X-band (9.4 GHz, ~3 cm)</strong> and <strong>Ku-band (13.6 GHz)</strong> gap-filling or mobile weather radars (e.g., Climavision), which trade smaller dishes for severe rain attenuation.</li>
+        </ul>
+      </div>
+
+      <div class="primer-card">
+        <span class="q-tag">How We Verify Clutter Is Real</span>
+        <h4>Independent Federal Ground Truth (USGS + NOAA SPC)</h4>
+        <p>Rather than eyeballing radar blobs, we verify every clutter zone and storm core against two completely independent public databases:</p>
+        <ul>
+          <li><strong>USGS USWTDB (&le; 2016):</strong> Overlaying all 874 Kansas turbines standing on May 24, 2016 onto <code>KDDC</code> proves our 5 clutter zones sit directly on real turbine rows (<strong>96–100%</strong> of modern turbines hit $Z \ge 20\text{ dBZ}$ &amp; $\rho_{hv} &lt; 0.90$, peaking at 58–67.5 dBZ).</li>
+          <li><strong>NOAA SPC Storm Reports:</strong> 112 verified tornado, giant-hail (up to 5.00&Prime;), and 83 mph wind reports confirm the real supercell hook and bow-echo locations.</li>
+        </ul>
+      </div>
+
+      <div class="primer-card">
+        <span class="q-tag">Measurement &amp; Physics Validation</span>
+        <h4>How Clutter Is Measured &amp; Models Are Audited</h4>
+        <ul>
+          <li><strong>Measuring clutter:</strong> Azimuth-wrapped 3&times;5 polar dual-pol/Doppler features ($Z, \rho_{hv}, \text{SD}(Z), \text{SD}(Z_{DR}), \text{SD}(\Phi_{DP}), |v|, \text{SD}(v)$) scored by <strong>wind-farm recall</strong> inside USGS footprints vs. <strong>false carveout</strong> on supercell cores ($Z \ge 45$) &amp; low-$\rho_{hv}$ hail/TDS.</li>
+          <li><strong>Validating attenuation physics:</strong> Uses peer-reviewed Bringi–Chandrasekar / Park et al. (2005) rain relations; verified internally via Hitschfeld–Bordan instability (266/250 rays) and ZPHI closure (1.45/1.77 dB surviving RMSE). <em>Next sim-to-real check:</em> co-located real S-band + X-band pairs (DOE ARM / CASA DFW).</li>
+          <li><strong>Validating synthetic clutter &amp; data integrity:</strong> Moment distributions calibrated directly to real <code>KDDC</code> turbines + 10 <code>pytest</code> invariants enforcing zero site overlap and <code>0.0</code> below-MDS input leakage.</li>
+        </ul>
       </div>
     </div>
   </section>
