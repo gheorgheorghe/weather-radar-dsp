@@ -1,0 +1,72 @@
+{
+  "kddc": {
+    "site": "KDDC",
+    "timestamp": "2016-05-24T23:28:40Z",
+    "elevation_deg": 0.48,
+    "shape": [
+      720,
+      1832
+    ],
+    "max_z_dbz_in_domain": 71.0,
+    "low_rho_nonmeteorological_gates": 16823,
+    "attenuation": {
+      "x_band": {
+        "max_pia_db_in_domain": 114.58,
+        "p95_pia_db_on_severe": 76.3,
+        "severe_gates_ge_40dbz": 35897,
+        "severe_pct_attenuated_ge_10db": 60.4,
+        "severe_pct_extinguished_below_mds": 15.2,
+        "total_weather_pct_extinguished": 60.8,
+        "mean_pia_db_on_surviving_severe": 14.42
+      },
+      "ku_band": {
+        "max_pia_db_in_domain": 309.59,
+        "p95_pia_db_on_severe": 206.19,
+        "severe_gates_ge_40dbz": 35897,
+        "severe_pct_attenuated_ge_10db": 81.6,
+        "severe_pct_extinguished_below_mds": 39.7,
+        "total_weather_pct_extinguished": 80.3,
+        "mean_pia_db_on_surviving_severe": 21.25
+      }
+    },
+    "outputs": [
+      "out/day1/kddc_dualpol_ppi.png",
+      "out/day1/kddc_sband_vs_x_ku_attenuation.png"
+    ]
+  },
+  "kfws": {
+    "site": "KFWS",
+    "timestamp": "2024-05-28T11:21:31Z",
+    "elevation_deg": 0.48,
+    "shape": [
+      720,
+      1832
+    ],
+    "max_z_dbz_in_domain": 64.0,
+    "low_rho_nonmeteorological_gates": 11498,
+    "attenuation": {
+      "x_band": {
+        "max_pia_db_in_domain": 145.47,
+        "p95_pia_db_on_severe": 98.3,
+        "severe_gates_ge_40dbz": 40480,
+        "severe_pct_attenuated_ge_10db": 76.9,
+        "severe_pct_extinguished_below_mds": 27.0,
+        "total_weather_pct_extinguished": 34.7,
+        "mean_pia_db_on_surviving_severe": 17.96
+      },
+      "ku_band": {
+        "max_pia_db_in_domain": 392.51,
+        "p95_pia_db_on_severe": 264.8,
+        "severe_gates_ge_40dbz": 40480,
+        "severe_pct_attenuated_ge_10db": 91.4,
+        "severe_pct_extinguished_below_mds": 66.3,
+        "total_weather_pct_extinguished": 48.5,
+        "mean_pia_db_on_surviving_severe": 20.14
+      }
+    },
+    "outputs": [
+      "out/day1/kfws_dualpol_ppi.png",
+      "out/day1/kfws_sband_vs_x_ku_attenuation.png"
+    ]
+  }
+}
