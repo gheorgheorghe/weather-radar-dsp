@@ -2099,8 +2099,15 @@ def main() -> None:
     out_path = ROOT / "out" / "report.html"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, encoding="utf-8")
+
+    # Also mirror to docs/index.html for GitHub Pages (https://gheorgheorghe.github.io/weather-radar-dsp/)
+    docs_path = ROOT / "docs" / "index.html"
+    docs_path.parent.mkdir(parents=True, exist_ok=True)
+    docs_path.write_text(html, encoding="utf-8")
+    (docs_path.parent / ".nojekyll").touch()
+
     size_mb = out_path.stat().st_size / (1024 * 1024)
-    print(f"Wrote {out_path} ({size_mb:.2f} MB)")
+    print(f"Wrote {out_path} and {docs_path} ({size_mb:.2f} MB)")
 
 
 if __name__ == "__main__":

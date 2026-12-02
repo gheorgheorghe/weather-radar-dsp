@@ -17,7 +17,8 @@ uv pip install --python .venv/bin/python torch --index-url https://download.pyto
 .venv/bin/pytest
 ```
 
-## Running Project Report (`out/report.html`)
+## Running Project Report (`out/report.html` & GitHub Pages)
+- **Live Report:** https://gheorgheorghe.github.io/weather-radar-dsp/ (`docs/index.html`, mirrored from `out/report.html`)
 - **`out/report.html`** — Single-file Observatory Light interactive HTML report (Plotly.js + KaTeX + Web-Mercator Carto basemaps) covering:
   - **Day 1:** Georeferenced `KDDC` & `KFWS` radar overlays on real maps cross-verified against **874 USGS USWTDB wind turbines** ($\le 2016$) and **112 NOAA SPC storm reports** (`data/external/`).
   - **Day 2:** Interactive 1D radial physics anatomy (Hitschfeld–Bordan divergence vs. ZPHI stability vs. below-MDS extinction wall), 2D spatial attenuation recovery, and the `KDDC` wind-farm clutter vs. Tornado Debris Signature (TDS) Pareto wall.
