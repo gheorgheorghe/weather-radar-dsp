@@ -1,0 +1,1050 @@
+{
+  "build_elapsed_sec": 29.7,
+  "manifest": {
+    "canonical_grid": {
+      "n_rays": 720,
+      "n_gates": 512,
+      "r0_km": 2.125,
+      "dr_km": 0.25,
+      "max_range_km": 129.875
+    },
+    "channels": {
+      "attenuation_inputs": [
+        "z_obs_x",
+        "zdr_obs_x",
+        "phi_dp_obs_x",
+        "rho_hv",
+        "mds_margin",
+        "zphi_prior_z",
+        "valid_mask"
+      ],
+      "attenuation_targets": [
+        "z_true_dbz",
+        "pia_h_true_db"
+      ],
+      "clutter_inputs": [
+        "z_dbz",
+        "vel_ms",
+        "zdr_db",
+        "rho_hv",
+        "sd_z_db",
+        "sd_zdr_db",
+        "sd_phi_deg",
+        "sd_vel_ms",
+        "fuzzy_cmd_score",
+        "valid_mask"
+      ]
+    },
+    "splits": {
+      "train": [
+        "ktlx_moore_2013",
+        "kict_andover_2022",
+        "kdmx_derecho_2020",
+        "koax_elkhorn_2024",
+        "khgx_derecho_2024",
+        "klot_derecho_2020",
+        "kbmx_pelham_2021"
+      ],
+      "val": [
+        "klsx_quadstate_2021",
+        "klbb_matador_2023"
+      ],
+      "test": [
+        "kfws_bowecho_2024",
+        "kddc_supercell_2016"
+      ]
+    },
+    "volumes": {
+      "ktlx_moore_2013": {
+        "volume_id": "ktlx_moore_2013",
+        "split": "train",
+        "site": "KTLX",
+        "event_date": "2013-05-20",
+        "s3_key": "2013/05/20/KTLX/KTLX20130520_200356_V06.gz",
+        "description": "Moore, OK EF5 tornadic supercell (TDS + giant hail + convective line)",
+        "storm_type": "supercell_tds",
+        "eval_lim_km": 120.0,
+        "timestamp": "2013-05-20T20:03:56Z",
+        "elevation_deg": 0.53,
+        "valid_echo_gates": 159089,
+        "severe_z40_gates": 22353,
+        "storm_tds_hard_negative_gates": 1052,
+        "synth_windfarm_clutter_gates_r0": 2738,
+        "n_realizations": 3,
+        "attenuation_patches": 69,
+        "clutter_patches": 187,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 68763,
+            "finite_count": 68763,
+            "rmse_db": 1.43,
+            "mae_db": 1.15,
+            "bias_db": 1.04
+          },
+          "extinguished_weather_z15": {
+            "count": 6086,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 19509,
+            "finite_count": 19509,
+            "rmse_db": 1.37,
+            "mae_db": 1.08,
+            "bias_db": 0.89
+          },
+          "extinguished_severe_z40": {
+            "count": 1618,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 21127,
+            "finite_count": 19509,
+            "rmse_db": 1.37,
+            "mae_db": 1.08,
+            "bias_db": 0.89
+          },
+          "pia_h_surviving": {
+            "count": 68763,
+            "finite_count": 68763,
+            "rmse_db": 0.88,
+            "mae_db": 0.48,
+            "bias_db": 0.24
+          },
+          "pia_h_extinguished": {
+            "count": 6086,
+            "finite_count": 6086,
+            "rmse_db": 17.72,
+            "mae_db": 10.89,
+            "bias_db": -9.85
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 21127,
+            "extinguished_severe_gates": 1618,
+            "extinguished_pct": 7.7,
+            "all_severe_recovered_ge_40dbz_pct": 91.6,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 91.9,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "kict_andover_2022": {
+        "volume_id": "kict_andover_2022",
+        "split": "train",
+        "site": "KICT",
+        "event_date": "2022-04-30",
+        "s3_key": "2022/04/30/KICT/KICT20220430_011040_V06",
+        "description": "Andover, KS EF3 tornado supercell (TDS + hail + Plains wind-farm region)",
+        "storm_type": "supercell_tds",
+        "eval_lim_km": 120.0,
+        "timestamp": "2022-04-30T01:10:40Z",
+        "elevation_deg": 0.53,
+        "valid_echo_gates": 218214,
+        "severe_z40_gates": 7170,
+        "storm_tds_hard_negative_gates": 67,
+        "synth_windfarm_clutter_gates_r0": 1656,
+        "n_realizations": 3,
+        "attenuation_patches": 69,
+        "clutter_patches": 197,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 27272,
+            "finite_count": 27272,
+            "rmse_db": 1.51,
+            "mae_db": 1.19,
+            "bias_db": 1.1
+          },
+          "extinguished_weather_z15": {
+            "count": 4684,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 6041,
+            "finite_count": 6041,
+            "rmse_db": 1.51,
+            "mae_db": 1.16,
+            "bias_db": 1.01
+          },
+          "extinguished_severe_z40": {
+            "count": 390,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 6431,
+            "finite_count": 6041,
+            "rmse_db": 1.51,
+            "mae_db": 1.16,
+            "bias_db": 1.01
+          },
+          "pia_h_surviving": {
+            "count": 27272,
+            "finite_count": 27272,
+            "rmse_db": 0.95,
+            "mae_db": 0.52,
+            "bias_db": 0.3
+          },
+          "pia_h_extinguished": {
+            "count": 4684,
+            "finite_count": 4684,
+            "rmse_db": 4.37,
+            "mae_db": 3.15,
+            "bias_db": -0.27
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 6431,
+            "extinguished_severe_gates": 390,
+            "extinguished_pct": 6.1,
+            "all_severe_recovered_ge_40dbz_pct": 93.1,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 92.9,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "kdmx_derecho_2020": {
+        "volume_id": "kdmx_derecho_2020",
+        "split": "train",
+        "site": "KDMX",
+        "event_date": "2020-08-10",
+        "s3_key": "2020/08/10/KDMX/KDMX20200810_160104_V06",
+        "description": "Des Moines, IA 2020 Midwest Derecho bow echo (extreme linear rain path)",
+        "storm_type": "bow_echo",
+        "eval_lim_km": 120.0,
+        "timestamp": "2020-08-10T16:01:04Z",
+        "elevation_deg": 0.48,
+        "valid_echo_gates": 287871,
+        "severe_z40_gates": 80125,
+        "storm_tds_hard_negative_gates": 3585,
+        "synth_windfarm_clutter_gates_r0": 1573,
+        "n_realizations": 3,
+        "attenuation_patches": 69,
+        "clutter_patches": 207,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 122040,
+            "finite_count": 122040,
+            "rmse_db": 1.59,
+            "mae_db": 1.24,
+            "bias_db": 1.0
+          },
+          "extinguished_weather_z15": {
+            "count": 70407,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 62405,
+            "finite_count": 62405,
+            "rmse_db": 1.46,
+            "mae_db": 1.14,
+            "bias_db": 0.95
+          },
+          "extinguished_severe_z40": {
+            "count": 13882,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 76287,
+            "finite_count": 62405,
+            "rmse_db": 1.46,
+            "mae_db": 1.14,
+            "bias_db": 0.95
+          },
+          "pia_h_surviving": {
+            "count": 122040,
+            "finite_count": 122040,
+            "rmse_db": 1.15,
+            "mae_db": 0.7,
+            "bias_db": 0.19
+          },
+          "pia_h_extinguished": {
+            "count": 70407,
+            "finite_count": 70407,
+            "rmse_db": 30.28,
+            "mae_db": 18.6,
+            "bias_db": -17.64
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 76287,
+            "extinguished_severe_gates": 13882,
+            "extinguished_pct": 18.2,
+            "all_severe_recovered_ge_40dbz_pct": 80.9,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 81.3,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "koax_elkhorn_2024": {
+        "volume_id": "koax_elkhorn_2024",
+        "split": "train",
+        "site": "KOAX",
+        "event_date": "2024-04-26",
+        "s3_key": "2024/04/26/KOAX/KOAX20240426_203318_V06",
+        "description": "Elkhorn, NE EF4 supercell (massive TDS + severe hail cores)",
+        "storm_type": "supercell_tds",
+        "eval_lim_km": 120.0,
+        "timestamp": "2024-04-26T20:33:18Z",
+        "elevation_deg": 0.53,
+        "valid_echo_gates": 245016,
+        "severe_z40_gates": 27664,
+        "storm_tds_hard_negative_gates": 1116,
+        "synth_windfarm_clutter_gates_r0": 1570,
+        "n_realizations": 3,
+        "attenuation_patches": 69,
+        "clutter_patches": 207,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 64087,
+            "finite_count": 64087,
+            "rmse_db": 1.56,
+            "mae_db": 1.22,
+            "bias_db": 0.78
+          },
+          "extinguished_weather_z15": {
+            "count": 14900,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 25873,
+            "finite_count": 25873,
+            "rmse_db": 1.4,
+            "mae_db": 1.09,
+            "bias_db": 0.73
+          },
+          "extinguished_severe_z40": {
+            "count": 601,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 26474,
+            "finite_count": 25873,
+            "rmse_db": 1.4,
+            "mae_db": 1.09,
+            "bias_db": 0.73
+          },
+          "pia_h_surviving": {
+            "count": 64087,
+            "finite_count": 64087,
+            "rmse_db": 1.26,
+            "mae_db": 0.87,
+            "bias_db": -0.03
+          },
+          "pia_h_extinguished": {
+            "count": 14900,
+            "finite_count": 14900,
+            "rmse_db": 3.21,
+            "mae_db": 2.32,
+            "bias_db": -0.71
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 26474,
+            "extinguished_severe_gates": 601,
+            "extinguished_pct": 2.3,
+            "all_severe_recovered_ge_40dbz_pct": 96.1,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 97.3,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "khgx_derecho_2024": {
+        "volume_id": "khgx_derecho_2024",
+        "split": "train",
+        "site": "KHGX",
+        "event_date": "2024-05-16",
+        "s3_key": "2024/05/16/KHGX/KHGX20240516_231312_V06",
+        "description": "Houston, TX 2024 Derecho bow echo (intense Gulf Coast rain attenuation)",
+        "storm_type": "bow_echo",
+        "eval_lim_km": 120.0,
+        "timestamp": "2024-05-16T23:13:12Z",
+        "elevation_deg": 0.44,
+        "valid_echo_gates": 291948,
+        "severe_z40_gates": 32716,
+        "storm_tds_hard_negative_gates": 208,
+        "synth_windfarm_clutter_gates_r0": 2158,
+        "n_realizations": 3,
+        "attenuation_patches": 69,
+        "clutter_patches": 207,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 58359,
+            "finite_count": 58359,
+            "rmse_db": 1.32,
+            "mae_db": 1.07,
+            "bias_db": 0.99
+          },
+          "extinguished_weather_z15": {
+            "count": 12441,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 22939,
+            "finite_count": 22939,
+            "rmse_db": 1.48,
+            "mae_db": 1.14,
+            "bias_db": 1.0
+          },
+          "extinguished_severe_z40": {
+            "count": 5673,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 28612,
+            "finite_count": 22939,
+            "rmse_db": 1.48,
+            "mae_db": 1.14,
+            "bias_db": 1.0
+          },
+          "pia_h_surviving": {
+            "count": 58359,
+            "finite_count": 58359,
+            "rmse_db": 0.73,
+            "mae_db": 0.33,
+            "bias_db": 0.19
+          },
+          "pia_h_extinguished": {
+            "count": 12441,
+            "finite_count": 12441,
+            "rmse_db": 14.24,
+            "mae_db": 9.17,
+            "bias_db": -8.04
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 28612,
+            "extinguished_severe_gates": 5673,
+            "extinguished_pct": 19.8,
+            "all_severe_recovered_ge_40dbz_pct": 79.8,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 79.4,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "klot_derecho_2020": {
+        "volume_id": "klot_derecho_2020",
+        "split": "train",
+        "site": "KLOT",
+        "event_date": "2020-08-10",
+        "s3_key": "2020/08/10/KLOT/KLOT20200810_200456_V06",
+        "description": "Chicago, IL 2020 Derecho QLCS / bow echo (heavy stratiform + convective rain)",
+        "storm_type": "bow_echo",
+        "eval_lim_km": 120.0,
+        "timestamp": "2020-08-10T20:04:56Z",
+        "elevation_deg": 0.4,
+        "valid_echo_gates": 251919,
+        "severe_z40_gates": 25996,
+        "storm_tds_hard_negative_gates": 118,
+        "synth_windfarm_clutter_gates_r0": 1563,
+        "n_realizations": 3,
+        "attenuation_patches": 69,
+        "clutter_patches": 207,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 54578,
+            "finite_count": 54578,
+            "rmse_db": 1.56,
+            "mae_db": 1.22,
+            "bias_db": 1.12
+          },
+          "extinguished_weather_z15": {
+            "count": 24582,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 19643,
+            "finite_count": 19643,
+            "rmse_db": 1.39,
+            "mae_db": 1.1,
+            "bias_db": 0.94
+          },
+          "extinguished_severe_z40": {
+            "count": 3364,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 23007,
+            "finite_count": 19643,
+            "rmse_db": 1.39,
+            "mae_db": 1.1,
+            "bias_db": 0.94
+          },
+          "pia_h_surviving": {
+            "count": 54578,
+            "finite_count": 54578,
+            "rmse_db": 1.01,
+            "mae_db": 0.52,
+            "bias_db": 0.31
+          },
+          "pia_h_extinguished": {
+            "count": 24582,
+            "finite_count": 24582,
+            "rmse_db": 11.45,
+            "mae_db": 5.42,
+            "bias_db": -3.36
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 23007,
+            "extinguished_severe_gates": 3364,
+            "extinguished_pct": 14.6,
+            "all_severe_recovered_ge_40dbz_pct": 84.5,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 84.9,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "kbmx_pelham_2021": {
+        "volume_id": "kbmx_pelham_2021",
+        "split": "train",
+        "site": "KBMX",
+        "event_date": "2021-03-25",
+        "s3_key": "2021/03/25/KBMX/KBMX20210325_183345_V06",
+        "description": "Birmingham / Pelham, AL Southeast long-track tornadic supercell",
+        "storm_type": "supercell_tds",
+        "eval_lim_km": 120.0,
+        "timestamp": "2021-03-25T18:33:45Z",
+        "elevation_deg": 0.48,
+        "valid_echo_gates": 196612,
+        "severe_z40_gates": 12648,
+        "storm_tds_hard_negative_gates": 37,
+        "synth_windfarm_clutter_gates_r0": 2108,
+        "n_realizations": 3,
+        "attenuation_patches": 69,
+        "clutter_patches": 204,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 53113,
+            "finite_count": 53113,
+            "rmse_db": 1.37,
+            "mae_db": 1.12,
+            "bias_db": 1.06
+          },
+          "extinguished_weather_z15": {
+            "count": 5724,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 11003,
+            "finite_count": 11003,
+            "rmse_db": 1.38,
+            "mae_db": 1.11,
+            "bias_db": 0.98
+          },
+          "extinguished_severe_z40": {
+            "count": 114,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 11117,
+            "finite_count": 11003,
+            "rmse_db": 1.38,
+            "mae_db": 1.11,
+            "bias_db": 0.98
+          },
+          "pia_h_surviving": {
+            "count": 53113,
+            "finite_count": 53113,
+            "rmse_db": 0.75,
+            "mae_db": 0.4,
+            "bias_db": 0.26
+          },
+          "pia_h_extinguished": {
+            "count": 5724,
+            "finite_count": 5724,
+            "rmse_db": 2.89,
+            "mae_db": 2.01,
+            "bias_db": 0.23
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 11117,
+            "extinguished_severe_gates": 114,
+            "extinguished_pct": 1.0,
+            "all_severe_recovered_ge_40dbz_pct": 98.3,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 98.6,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "klsx_quadstate_2021": {
+        "volume_id": "klsx_quadstate_2021",
+        "split": "val",
+        "site": "KLSX",
+        "event_date": "2021-12-11",
+        "s3_key": "2021/12/11/KLSX/KLSX20211211_020401_V06",
+        "description": "Edwardsville / St. Louis, MO-IL Quad-State tornado supercell & squall line",
+        "storm_type": "supercell_squall",
+        "eval_lim_km": 120.0,
+        "timestamp": "2021-12-11T02:04:01Z",
+        "elevation_deg": 0.44,
+        "valid_echo_gates": 168899,
+        "severe_z40_gates": 21740,
+        "storm_tds_hard_negative_gates": 189,
+        "synth_windfarm_clutter_gates_r0": 1204,
+        "n_realizations": 1,
+        "attenuation_patches": 12,
+        "clutter_patches": 18,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 76477,
+            "finite_count": 76477,
+            "rmse_db": 1.38,
+            "mae_db": 1.11,
+            "bias_db": 1.02
+          },
+          "extinguished_weather_z15": {
+            "count": 30195,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 17404,
+            "finite_count": 17404,
+            "rmse_db": 1.52,
+            "mae_db": 1.18,
+            "bias_db": 1.01
+          },
+          "extinguished_severe_z40": {
+            "count": 3365,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 20769,
+            "finite_count": 17404,
+            "rmse_db": 1.52,
+            "mae_db": 1.18,
+            "bias_db": 1.01
+          },
+          "pia_h_surviving": {
+            "count": 76477,
+            "finite_count": 76477,
+            "rmse_db": 0.82,
+            "mae_db": 0.4,
+            "bias_db": 0.22
+          },
+          "pia_h_extinguished": {
+            "count": 30195,
+            "finite_count": 30195,
+            "rmse_db": 12.96,
+            "mae_db": 6.82,
+            "bias_db": -5.23
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 20769,
+            "extinguished_severe_gates": 3365,
+            "extinguished_pct": 16.2,
+            "all_severe_recovered_ge_40dbz_pct": 83.1,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 83.0,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "klbb_matador_2023": {
+        "volume_id": "klbb_matador_2023",
+        "split": "val",
+        "site": "KLBB",
+        "event_date": "2023-06-22",
+        "s3_key": "2023/06/22/KLBB/KLBB20230622_005133_V06",
+        "description": "Matador, TX tornadic supercell (intense hail core + West TX wind corridor)",
+        "storm_type": "supercell_hail",
+        "eval_lim_km": 120.0,
+        "timestamp": "2023-06-22T00:51:33Z",
+        "elevation_deg": 0.48,
+        "valid_echo_gates": 243057,
+        "severe_z40_gates": 4336,
+        "storm_tds_hard_negative_gates": 179,
+        "synth_windfarm_clutter_gates_r0": 1521,
+        "n_realizations": 1,
+        "attenuation_patches": 12,
+        "clutter_patches": 24,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 35652,
+            "finite_count": 35652,
+            "rmse_db": 1.4,
+            "mae_db": 1.18,
+            "bias_db": 1.14
+          },
+          "extinguished_weather_z15": {
+            "count": 399,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 1641,
+            "finite_count": 1641,
+            "rmse_db": 1.38,
+            "mae_db": 1.06,
+            "bias_db": 0.54
+          },
+          "extinguished_severe_z40": {
+            "count": 399,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 2040,
+            "finite_count": 1641,
+            "rmse_db": 1.38,
+            "mae_db": 1.06,
+            "bias_db": 0.54
+          },
+          "pia_h_surviving": {
+            "count": 35652,
+            "finite_count": 35652,
+            "rmse_db": 0.71,
+            "mae_db": 0.38,
+            "bias_db": 0.34
+          },
+          "pia_h_extinguished": {
+            "count": 399,
+            "finite_count": 399,
+            "rmse_db": 24.91,
+            "mae_db": 20.44,
+            "bias_db": -20.0
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 2040,
+            "extinguished_severe_gates": 399,
+            "extinguished_pct": 19.6,
+            "all_severe_recovered_ge_40dbz_pct": 80.1,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 80.1,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "kfws_bowecho_2024": {
+        "volume_id": "kfws_bowecho_2024",
+        "split": "test",
+        "site": "KFWS",
+        "event_date": "2024-05-28",
+        "s3_key": "2024/05/28/KFWS/KFWS20240528_112131_V06",
+        "description": "Dallas-Fort Worth, TX severe bow echo (Day 1-2 benchmark: 27.1% <MDS)",
+        "storm_type": "bow_echo",
+        "eval_lim_km": 120.0,
+        "timestamp": "2024-05-28T11:21:31Z",
+        "elevation_deg": 0.48,
+        "valid_echo_gates": 278513,
+        "severe_z40_gates": 42105,
+        "storm_tds_hard_negative_gates": 53,
+        "synth_windfarm_clutter_gates_r0": 970,
+        "n_realizations": 1,
+        "attenuation_patches": 12,
+        "clutter_patches": 24,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 76790,
+            "finite_count": 76790,
+            "rmse_db": 1.34,
+            "mae_db": 1.07,
+            "bias_db": 1.0
+          },
+          "extinguished_weather_z15": {
+            "count": 35736,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 29463,
+            "finite_count": 29463,
+            "rmse_db": 1.44,
+            "mae_db": 1.1,
+            "bias_db": 0.98
+          },
+          "extinguished_severe_z40": {
+            "count": 10955,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 40418,
+            "finite_count": 29463,
+            "rmse_db": 1.44,
+            "mae_db": 1.1,
+            "bias_db": 0.98
+          },
+          "pia_h_surviving": {
+            "count": 76790,
+            "finite_count": 76790,
+            "rmse_db": 0.76,
+            "mae_db": 0.33,
+            "bias_db": 0.2
+          },
+          "pia_h_extinguished": {
+            "count": 35736,
+            "finite_count": 35736,
+            "rmse_db": 23.86,
+            "mae_db": 14.03,
+            "bias_db": -12.76
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 40418,
+            "extinguished_severe_gates": 10955,
+            "extinguished_pct": 27.1,
+            "all_severe_recovered_ge_40dbz_pct": 72.3,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 72.2,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      },
+      "kddc_supercell_2016": {
+        "volume_id": "kddc_supercell_2016",
+        "split": "test",
+        "site": "KDDC",
+        "event_date": "2016-05-24",
+        "s3_key": "2016/05/24/KDDC/KDDC20160524_232840_V06.gz",
+        "description": "Dodge City, KS 71 dBZ tornadic supercell + 5 real KS wind farms (Day 1-2 benchmark)",
+        "storm_type": "supercell_windfarms",
+        "eval_lim_km": 100.0,
+        "timestamp": "2016-05-24T23:28:40Z",
+        "elevation_deg": 0.48,
+        "valid_echo_gates": 265532,
+        "severe_z40_gates": 37070,
+        "storm_tds_hard_negative_gates": 5379,
+        "synth_windfarm_clutter_gates_r0": 1349,
+        "n_realizations": 1,
+        "attenuation_patches": 12,
+        "clutter_patches": 24,
+        "zphi_baseline_r0": {
+          "surviving_weather_z15": {
+            "count": 74983,
+            "finite_count": 74983,
+            "rmse_db": 1.65,
+            "mae_db": 1.28,
+            "bias_db": 0.92
+          },
+          "extinguished_weather_z15": {
+            "count": 17397,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 27309,
+            "finite_count": 27309,
+            "rmse_db": 1.71,
+            "mae_db": 1.34,
+            "bias_db": 1.02
+          },
+          "extinguished_severe_z40": {
+            "count": 5240,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 32549,
+            "finite_count": 27309,
+            "rmse_db": 1.71,
+            "mae_db": 1.34,
+            "bias_db": 1.02
+          },
+          "pia_h_surviving": {
+            "count": 74983,
+            "finite_count": 74983,
+            "rmse_db": 1.28,
+            "mae_db": 0.87,
+            "bias_db": 0.11
+          },
+          "pia_h_extinguished": {
+            "count": 17397,
+            "finite_count": 17397,
+            "rmse_db": 18.14,
+            "mae_db": 10.0,
+            "bias_db": -8.69
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 32549,
+            "extinguished_severe_gates": 5240,
+            "extinguished_pct": 16.1,
+            "all_severe_recovered_ge_40dbz_pct": 82.9,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 83.0,
+            "extinguished_within_5db_pct": 0.0
+          }
+        }
+      }
+    },
+    "shards": {
+      "train": {
+        "attenuation": {
+          "path": "data/processed/patches/attenuation_train.npz",
+          "n_patches": 483,
+          "patch_shape": [
+            7,
+            64,
+            512
+          ],
+          "size_mb": 96.87
+        },
+        "clutter": {
+          "path": "data/processed/patches/clutter_train.npz",
+          "n_patches": 1416,
+          "patch_shape": [
+            10,
+            64,
+            256
+          ],
+          "size_mb": 210.1
+        }
+      },
+      "val": {
+        "attenuation": {
+          "path": "data/processed/patches/attenuation_val.npz",
+          "n_patches": 24,
+          "patch_shape": [
+            7,
+            64,
+            512
+          ],
+          "size_mb": 4.84
+        },
+        "clutter": {
+          "path": "data/processed/patches/clutter_val.npz",
+          "n_patches": 42,
+          "patch_shape": [
+            10,
+            64,
+            256
+          ],
+          "size_mb": 6.23
+        }
+      },
+      "test": {
+        "attenuation": {
+          "path": "data/processed/patches/attenuation_test.npz",
+          "n_patches": 24,
+          "patch_shape": [
+            7,
+            64,
+            512
+          ],
+          "size_mb": 5.02
+        },
+        "clutter": {
+          "path": "data/processed/patches/clutter_test.npz",
+          "n_patches": 48,
+          "patch_shape": [
+            10,
+            64,
+            256
+          ],
+          "size_mb": 7.91
+        }
+      }
+    }
+  },
+  "windfarm_calibration_qa": {
+    "real_kddc_windfarms": {
+      "gates_ge_20dbz": 2128,
+      "z_median_dbz": 31.5,
+      "rho_hv_median": 0.79,
+      "zdr_std_db": 3.45,
+      "sd_z_median_db": 10.02,
+      "sd_phi_median_deg": 32.57,
+      "sd_vel_median_ms": 5.2
+    },
+    "synthetic_windfarms_ktlx": {
+      "gates_ge_20dbz": 1949,
+      "embedded_gates": 1022,
+      "z_median_dbz": 37.69,
+      "rho_hv_median": 0.79,
+      "zdr_std_db": 2.91,
+      "sd_z_median_db": 8.05,
+      "sd_phi_median_deg": 36.86,
+      "sd_vel_median_ms": 4.71
+    }
+  },
+  "gpu_readiness": {
+    "torch_version": "2.11.0+cu128",
+    "cuda_available": true,
+    "device_name": "NVIDIA GeForce RTX 5070 Laptop GPU",
+    "attenuation_smoke_test": {
+      "batch_shape": [
+        8,
+        7,
+        64,
+        512
+      ],
+      "avg_step_ms": 91.29,
+      "peak_vram_mb": 115.0,
+      "finite_loss": true
+    },
+    "clutter_smoke_test": {
+      "batch_shape": [
+        8,
+        10,
+        64,
+        256
+      ],
+      "avg_step_ms": 60.11,
+      "peak_vram_mb": 60.82,
+      "finite_loss": true
+    }
+  },
+  "outputs": [
+    "out/day3/multi_volume_gallery.png",
+    "out/day3/attenuation_patch_qa.png",
+    "out/day3/synthetic_windfarm_qa.png"
+  ]
+}

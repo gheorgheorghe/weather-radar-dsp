@@ -46,11 +46,20 @@ def fetch_nexrad_key(s3_key: str, dest_dir: Path) -> Path:
 
 
 def _find_split_cut_pair(radar: pyart.core.Radar, target_elev_deg: float = 0.5) -> tuple[int, int]:
-    """Return (surveillance_sweep, doppler_sweep) indices near target elevation."""
+    """Return (surveillance_sweep, doppler_sweep) indices near target elevation.
+
+    On NEXRAD split-cut VCPs (including SAILS/MRLE), Doppler-only cuts contain
+    short-range reflectivity + velocity but zero dual-pol (`Z_DR`, `rho_hv`, `Phi_DP`).
+    Always prefer a surveillance sweep with populated dual-pol fields and pair it
+    with the closest-elevation (and nearest-in-time) Doppler sweep.
+    """
     n_sweeps = radar.nsweeps
     elevs = [float(np.median(radar.get_elevation(i))) for i in range(n_sweeps)]
 
-    # Find lowest-elevation sweep with valid reflectivity
+    has_zdr_field = "differential_reflectivity" in radar.fields
+    has_rho_field = "cross_correlation_ratio" in radar.fields
+
+    dualpol_surv_candidates = []
     refl_candidates = []
     vel_candidates = []
     for i in range(n_sweeps):
@@ -58,20 +67,31 @@ def _find_split_cut_pair(radar: pyart.core.Radar, target_elev_deg: float = 0.5) 
         v_data = radar.get_field(i, "velocity")
         r_valid = int(np.ma.count(r_data))
         v_valid = int(np.ma.count(v_data))
+        zdr_valid = int(np.ma.count(radar.get_field(i, "differential_reflectivity"))) if has_zdr_field else 0
+        rho_valid = int(np.ma.count(radar.get_field(i, "cross_correlation_ratio"))) if has_rho_field else 0
+        elev_err = abs(elevs[i] - target_elev_deg)
         if r_valid > 1000:
-            refl_candidates.append((abs(elevs[i] - target_elev_deg), i, r_valid))
+            refl_candidates.append((elev_err, i, r_valid))
+            if zdr_valid > 1000 and rho_valid > 1000:
+                dualpol_surv_candidates.append((elev_err, i, r_valid))
         if v_valid > 1000:
-            vel_candidates.append((abs(elevs[i] - target_elev_deg), i, v_valid))
+            vel_candidates.append((elev_err, i, v_valid))
 
     if not refl_candidates:
         raise ValueError("No valid reflectivity sweep found in NEXRAD volume.")
-    surv_idx = min(refl_candidates, key=lambda t: (round(t[0], 2), -t[2]))[1]
+
+    pool = dualpol_surv_candidates if dualpol_surv_candidates else refl_candidates
+    # Prefer closest elevation (within 0.15 deg bucket) and earliest/fullest surveillance cut
+    surv_idx = min(pool, key=lambda t: (round(t[0] / 0.15), round(t[0], 2), -t[2], t[1]))[1]
 
     if not vel_candidates:
         return surv_idx, surv_idx
-    # Prefer Doppler sweep at the closest elevation to the surveillance sweep
+    # Prefer Doppler sweep matching surveillance elevation and closest in sweep index (same split-cut pair)
     surv_elev = elevs[surv_idx]
-    dopp_idx = min(vel_candidates, key=lambda t: (round(abs(elevs[t[1]] - surv_elev), 2), -t[2]))[1]
+    dopp_idx = min(
+        vel_candidates,
+        key=lambda t: (round(abs(elevs[t[1]] - surv_elev), 1), abs(t[1] - surv_idx), -t[2]),
+    )[1]
     return surv_idx, dopp_idx
 
 
