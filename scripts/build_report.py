@@ -17,6 +17,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.cm as cm
 import matplotlib.colors as mcolors
+import matplotlib.pyplot as plt
 from PIL import Image
 import cmweather  # noqa: F401  registers ChaseSpectral, HomeyerRainbow
 
@@ -282,6 +283,208 @@ def _quant_usgs_kddc_match(sweep: DualPolSweep, turbines: list[dict]) -> list[di
             }
         )
     return rows
+
+
+# =============================================================================
+# Overview Section Visuals (Observatory Light #FFFFFF PNGs from Real Data)
+# =============================================================================
+
+
+def _fig_to_b64(fig: plt.Figure, dpi: int = 155) -> str:
+    buf = BytesIO()
+    fig.savefig(buf, format="png", dpi=dpi, facecolor="#FFFFFF", bbox_inches="tight", pad_inches=0.12)
+    plt.close(fig)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _make_overview_real_vs_modeled_b64(
+    kfws_sweep: DualPolSweep,
+    kfws_x_sim,
+) -> str:
+    """Row 1 picture: Real NOAA S-Band KFWS bow echo -> Forward-modeled X-Band rain shadow."""
+    fig, axes = plt.subplots(1, 2, figsize=(7.6, 3.65), facecolor="#FFFFFF")
+    lim = 120.0
+    panels = [
+        (axes[0], kfws_sweep.reflectivity, "REAL NOAA NEXRAD (S-Band 2.8 GHz)", "#157F5B", "Unattenuated ground truth"),
+        (axes[1], kfws_x_sim.att_obs.z_obs_dbz, "FORWARD-MODELED X-Band (9.4 GHz)", "#1E4D8C", "27.1% of ≥40 dBZ core blind <MDS"),
+    ]
+    mesh = None
+    theta = np.linspace(0, 2 * np.pi, 240)
+    for ax, field, badge, color, sub in panels:
+        ax.set_facecolor("#FAF9F6")
+        mesh = ax.pcolormesh(
+            kfws_sweep.x_km, kfws_sweep.y_km, field,
+            cmap="ChaseSpectral", vmin=-10, vmax=75, shading="auto", rasterized=True,
+        )
+        for r in (40.0, 80.0, 120.0):
+            ax.plot(r * np.cos(theta), r * np.sin(theta), color="#C9C4B8", lw=0.6, ls="--", alpha=0.8)
+        ax.plot(0, 0, marker="+", color="#161B22", ms=6, mew=1.4)
+        ax.set_xlim(-lim, lim)
+        ax.set_ylim(-lim, lim)
+        ax.set_aspect("equal")
+        ax.set_title(badge, fontsize=8.8, fontweight="bold", color=color, pad=13)
+        ax.text(0.5, 1.01, sub, transform=ax.transAxes, ha="center", va="bottom", fontsize=7.6, color="#5C6778")
+        ax.set_xlabel("East–West (km)", fontsize=7.8, color="#364152")
+        ax.tick_params(labelsize=7.2, colors="#5C6778")
+        for sp in ax.spines.values():
+            sp.set_edgecolor("#C9C4B8")
+    axes[0].set_ylabel("North–South (km)", fontsize=7.8, color="#364152")
+
+    # Highlight extinguished severe zone on the X-band panel
+    ext_sev = (
+        kfws_x_sim.att_obs.extinguished_mask
+        & (np.ma.filled(kfws_sweep.reflectivity, -999.0) >= 40.0)
+    ).astype(float)
+    axes[1].contour(kfws_sweep.x_km, kfws_sweep.y_km, ext_sev, levels=[0.5], colors=["#B91C1C"], linewidths=0.9)
+    axes[1].annotate(
+        "Blind rain shadow\n(<MDS extinction)",
+        xy=(78, 52), xytext=(38, -94),
+        fontsize=7.3, fontweight="bold", color="#B91C1C", ha="center",
+        bbox=dict(boxstyle="round,pad=0.25", facecolor="#FFFFFF", edgecolor="#B91C1C", lw=0.8, alpha=0.95),
+        arrowprops=dict(arrowstyle="->", color="#B91C1C", lw=1.15),
+    )
+    cbar = fig.colorbar(mesh, ax=axes.ravel().tolist(), fraction=0.028, pad=0.025)
+    cbar.set_label("Reflectivity Z (dBZ)", fontsize=8, color="#364152")
+    cbar.ax.tick_params(labelsize=7.2, colors="#5C6778")
+    fig.subplots_adjust(wspace=0.14)
+    return _fig_to_b64(fig)
+
+
+def _make_overview_usgs_proof_b64(
+    kddc_sweep: DualPolSweep,
+    usgs_turbines: list[dict],
+    kddc_spc: list[dict],
+) -> str:
+    """Row 3 picture: Zoomed KDDC reflectivity with real USGS turbines & NOAA SPC tornado/hail overlays."""
+    fig, ax = plt.subplots(1, 1, figsize=(7.4, 4.35), facecolor="#FFFFFF")
+    ax.set_facecolor("#FAF9F6")
+    mesh = ax.pcolormesh(
+        kddc_sweep.x_km, kddc_sweep.y_km, kddc_sweep.reflectivity,
+        cmap="ChaseSpectral", vmin=-5, vmax=75, shading="auto", rasterized=True,
+    )
+    # Plot USGS turbines standing <=2016
+    tx = [t["x_km"] for t in usgs_turbines if -46 <= t["x_km"] <= 55 and -35 <= t["y_km"] <= 27]
+    ty = [t["y_km"] for t in usgs_turbines if -46 <= t["x_km"] <= 55 and -35 <= t["y_km"] <= 27]
+    ax.scatter(tx, ty, s=11, c="#161B22", edgecolors="#FFFFFF", linewidths=0.35, alpha=0.9, label="USGS Wind Turbines (≤2016)", zorder=4)
+
+    # Plot SPC Tornado & Hail reports inside zoom
+    torn = [r for r in kddc_spc if r["kind"] == "torn" and -46 <= r["x_km"] <= 55 and -35 <= r["y_km"] <= 27]
+    hail = [r for r in kddc_spc if r["kind"] == "hail" and -46 <= r["x_km"] <= 55 and -35 <= r["y_km"] <= 27]
+    ax.scatter([r["x_km"] for r in torn], [r["y_km"] for r in torn], s=58, marker="v", c="#B91C1C", edgecolors="#FFFFFF", linewidths=0.7, label="NOAA SPC Tornado", zorder=6)
+    ax.scatter([r["x_km"] for r in hail], [r["y_km"] for r in hail], s=44, marker="D", c="#157F5B", edgecolors="#FFFFFF", linewidths=0.6, label='NOAA SPC Hail (to 5.0")', zorder=5)
+
+    # Callout labels for the 5 real wind farms + central tornadic supercell
+    labels = [
+        ("Cimarron I & II\n(129 turbines)", (-32, 14), (-34, 23.2), "#1E4D8C"),
+        ("Ensign / Montezuma\n(181 turbines)", (-31, -16), (-33, -29.5), "#1E4D8C"),
+        ("Spearville / Ironwood\n(171 turbines)", (20, 10), (35, 20.5), "#1E4D8C"),
+        ("Shooting Star\n(65 embedded)", (45, -27), (31, -31.0), "#1E4D8C"),
+        ("Dodge City Supercell\n& 23:30Z Tornado/5\" Hail", (-11, -7), (10, -14.5), "#B91C1C"),
+    ]
+    for txt, xy, xyt, col in labels:
+        ax.annotate(
+            txt, xy=xy, xytext=xyt, fontsize=7.0, fontweight="bold", color=col, ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.22", facecolor="#FFFFFF", edgecolor=col, lw=0.75, alpha=0.92),
+            arrowprops=dict(arrowstyle="->", color=col, lw=0.9), zorder=7,
+        )
+
+    ax.plot(0, 0, marker="+", color="#161B22", ms=8, mew=1.8, zorder=7)
+    ax.set_xlim(-46, 55)
+    ax.set_ylim(-35, 27)
+    ax.set_aspect("equal")
+    ax.set_title("KDDC (Dodge City, KS — 2016-05-24 23:28Z): Radar Clutter Matched to Independent Federal Ground Truth", fontsize=8.8, fontweight="bold", color="#161B22", pad=22)
+    ax.set_xlabel("East–West from KDDC Radar (km)", fontsize=8, color="#364152")
+    ax.set_ylabel("North–South (km)", fontsize=8, color="#364152")
+    ax.tick_params(labelsize=7.5, colors="#5C6778")
+    ax.grid(True, color="#E8E5DD", lw=0.6)
+    for sp in ax.spines.values():
+        sp.set_edgecolor("#C9C4B8")
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.005), ncol=3, fontsize=7.1, framealpha=0.96, edgecolor="#E2DFD7")
+    cbar = fig.colorbar(mesh, ax=ax, fraction=0.032, pad=0.02)
+    cbar.set_label("S-Band Reflectivity Z (dBZ)", fontsize=7.8, color="#364152")
+    cbar.ax.tick_params(labelsize=7.2, colors="#5C6778")
+    return _fig_to_b64(fig)
+
+
+def _make_overview_validation_b64(
+    kddc_sweep: DualPolSweep,
+    kddc_tex,
+    radial_diag: dict,
+) -> str:
+    """Row 4 picture: Left = KDDC dual-pol feature separation (Rain vs TDS/Hail vs Wind Farm);
+    Right = KFWS radial physics audit (HB blowup vs ZPHI stability vs <MDS extinction)."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.8, 3.6), facecolor="#FFFFFF")
+
+    # Panel 1: Empirical scatter of (rho_hv, SD(Z)) for Rain vs. Supercell Hail/TDS vs. USGS Wind Farms
+    z = np.ma.filled(kddc_sweep.reflectivity, np.nan)
+    rho = np.ma.filled(kddc_sweep.rho_hv, np.nan)
+    sdz = kddc_tex.sd_z_db
+    ok = np.isfinite(z) & np.isfinite(rho) & np.isfinite(sdz) & (kddc_sweep.range_km[None, :] <= 100.0)
+
+    wf_m = np.zeros_like(ok)
+    for x0, x1, y0, y1 in KDDC_WIND_FARM_ROIS.values():
+        wf_m |= (kddc_sweep.x_km >= x0) & (kddc_sweep.x_km <= x1) & (kddc_sweep.y_km >= y0) & (kddc_sweep.y_km <= y1)
+    wf_pts = ok & wf_m & (z >= 25.0)
+    tds_pts = ok & (~wf_m) & (z >= 45.0) & (rho < 0.88)
+    rain_pts = ok & (~wf_m) & (z >= 25.0) & (z <= 48.0) & (rho >= 0.94)
+
+    rng = np.random.default_rng(7)
+    def _sub(mask, n=420):
+        idx = np.flatnonzero(mask)
+        if idx.size > n:
+            idx = rng.choice(idx, size=n, replace=False)
+        return rho.ravel()[idx], sdz.ravel()[idx]
+
+    r_rho, r_sdz = _sub(rain_pts, 400)
+    t_rho, t_sdz = _sub(tds_pts, 350)
+    w_rho, w_sdz = _sub(wf_pts, 400)
+
+    ax1.set_facecolor("#FFFFFF")
+    ax1.scatter(r_rho, r_sdz, s=9, alpha=0.45, color="#157F5B", label="Clean Rain")
+    ax1.scatter(t_rho, t_sdz, s=11, alpha=0.58, color="#C84B28", label="Supercell Hail / TDS")
+    ax1.scatter(w_rho, w_sdz, s=10, alpha=0.55, color="#1E4D8C", label="USGS Wind Farms")
+    ax1.axvline(0.88, color="#5C6778", ls="--", lw=0.9)
+    ax1.text(0.875, 22.8, "Overlap zone:\nwhy local CMD\ncarves 29.9% TDS", ha="right", va="top", fontsize=6.9, color="#B91C1C",
+             bbox=dict(boxstyle="round,pad=0.2", facecolor="#FFFFFF", edgecolor="#E2DFD7", alpha=0.92))
+    ax1.set_xlim(0.45, 1.03)
+    ax1.set_ylim(0, 24)
+    ax1.set_title("Clutter Measurement: Dual-Pol Overlap (KDDC)", fontsize=8.5, fontweight="bold", color="#161B22")
+    ax1.set_xlabel("Correlation Coefficient ρ_hv", fontsize=7.8, color="#364152")
+    ax1.set_ylabel("Local Reflectivity Texture SD(Z) (dB)", fontsize=7.8, color="#364152")
+    ax1.grid(True, color="#E8E5DD", lw=0.6)
+    ax1.tick_params(labelsize=7.2, colors="#5C6778")
+    ax1.legend(loc="lower left", fontsize=6.8, framealpha=0.95, edgecolor="#E2DFD7")
+    for sp in ("top", "right"):
+        ax1.spines[sp].set_visible(False)
+    for sp in ("bottom", "left"):
+        ax1.spines[sp].set_edgecolor("#C9C4B8")
+
+    # Panel 2: Miniature KFWS radial physics audit (HB blowup vs ZPHI stability vs MDS blind wall)
+    r = np.array(radial_diag["range_km"], dtype=float)
+    def _na(lst):
+        return np.array([np.nan if v is None else float(v) for v in lst], dtype=float)
+    ax2.set_facecolor("#FFFFFF")
+    ax2.plot(r, _na(radial_diag["z_true"]), color="#161B22", lw=1.6, label="S-Band Truth")
+    ax2.plot(r, _na(radial_diag["z_hb"]), color="#C84B28", lw=1.2, ls=":", label="HB (diverges)")
+    ax2.plot(r, _na(radial_diag["z_zphi"]), color="#157F5B", lw=1.5, label="ZPHI (1.45 dB)")
+    ax2.plot(r, _na(radial_diag["mds_curve"]), color="#B91C1C", lw=1.0, ls="--", label="MDS Floor")
+    ext = np.array(radial_diag["extinguished"], dtype=bool)
+    ax2.fill_between(r, -20, 80, where=ext, color="#B91C1C", alpha=0.10, label="Blind <MDS")
+    ax2.set_xlim(0, 120)
+    ax2.set_ylim(-15, 78)
+    ax2.set_title("Attenuation Physics Audit (KFWS Radial)", fontsize=8.5, fontweight="bold", color="#161B22")
+    ax2.set_xlabel("Range from Radar (km)", fontsize=7.8, color="#364152")
+    ax2.set_ylabel("Reflectivity Z (dBZ)", fontsize=7.8, color="#364152")
+    ax2.grid(True, color="#E8E5DD", lw=0.6)
+    ax2.tick_params(labelsize=7.2, colors="#5C6778")
+    ax2.legend(loc="lower right", fontsize=6.5, framealpha=0.95, edgecolor="#E2DFD7", ncol=2)
+    for sp in ("top", "right"):
+        ax2.spines[sp].set_visible(False)
+    for sp in ("bottom", "left"):
+        ax2.spines[sp].set_edgecolor("#C9C4B8")
+
+    fig.tight_layout(w_pad=1.6)
+    return _fig_to_b64(fig)
 
 
 # =============================================================================
@@ -578,7 +781,16 @@ def build_report_data() -> dict:
         round_dec=0,
     )
 
+    # Overview section real-data Observatory Light figures
+    print("  [Overview] Rendering real-data Observatory Light explainer figures...")
+    overview_images = {
+        "real_vs_modeled": _make_overview_real_vs_modeled_b64(kfws_sweep, kfws_x_sim),
+        "usgs_proof": _make_overview_usgs_proof_b64(kddc_sweep, usgs_turbines, kddc_spc),
+        "validation": _make_overview_validation_b64(kddc_sweep, kddc_tex, radial_diag),
+    }
+
     return {
+        "overview_images": overview_images,
         "colormaps": {
             "reflectivity": _mpl_cmap_to_plotly("ChaseSpectral", 24),
             "inferno": _mpl_cmap_to_plotly("inferno", 16),
@@ -977,41 +1189,80 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .step-card h4 { margin: 0 0 4px; font-size: 13.8px; }
   .step-card p { margin: 0; color: var(--ink-secondary); }
 
-  /* Track 1 Primer Grid inside Hero */
-  .primer-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 13px;
-    margin-top: 20px;
-    padding-top: 18px;
+  /* Roomy Editorial Primer Rows inside Hero */
+  .primer-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    margin-top: 24px;
+    padding-top: 22px;
     border-top: 1px solid var(--border);
   }
-  .primer-card {
+  .primer-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+    gap: 28px;
+    align-items: center;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 13px 15px;
-    font-size: 13.4px;
-    line-height: 1.55;
+    border-radius: 12px;
+    padding: 24px 26px;
   }
-  .primer-card .q-tag {
+  .primer-row.reverse {
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  }
+  .primer-row.reverse .primer-text { order: 2; }
+  .primer-row.reverse .primer-media { order: 1; }
+  @media (max-width: 940px) {
+    .primer-row, .primer-row.reverse { grid-template-columns: 1fr; padding: 18px; gap: 18px; }
+    .primer-row.reverse .primer-text, .primer-row.reverse .primer-media { order: unset; }
+  }
+  .primer-text { font-size: 14.3px; line-height: 1.62; }
+  .primer-text .q-tag {
     display: inline-block;
     font-family: "JetBrains Mono", monospace;
-    font-size: 10.8px;
+    font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     color: var(--accent);
     background: var(--accent-soft);
-    padding: 2px 7px;
-    border-radius: 5px;
-    margin-bottom: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    margin-bottom: 8px;
   }
-  .primer-card h4 { margin: 0 0 5px; font-size: 14.3px; color: var(--ink); }
-  .primer-card p { margin: 0 0 6px; color: var(--ink-secondary); }
-  .primer-card p:last-child { margin-bottom: 0; }
-  .primer-card ul { margin: 4px 0 0; padding-left: 17px; color: var(--ink-secondary); }
-  .primer-card li { margin-bottom: 3px; }
+  .primer-text h3 {
+    font-family: "Newsreader", Georgia, serif;
+    margin: 0 0 10px;
+    font-size: 21px;
+    line-height: 1.25;
+    color: var(--ink);
+  }
+  .primer-text p { margin: 0 0 10px; color: var(--ink-secondary); }
+  .primer-text ul { margin: 6px 0 0; padding-left: 19px; color: var(--ink-secondary); }
+  .primer-text li { margin-bottom: 7px; }
+  .primer-text li:last-child { margin-bottom: 0; }
+  .primer-media {
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 10px 8px;
+    box-shadow: var(--shadow);
+  }
+  .primer-media img, .primer-media svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+  }
+  .primer-caption {
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top: 1px solid #E8E5DD;
+    font-size: 12px;
+    line-height: 1.45;
+    color: #5C6778;
+  }
 
   footer {
     margin-top: 48px;
@@ -1078,45 +1329,176 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
 
-    <div class="primer-grid">
-      <div class="primer-card">
-        <span class="q-tag">What Is Real vs. Modeled?</span>
-        <h4>Real Weather &amp; Real Clutter — Targeted Physics Forward Models</h4>
-        <p>We are <strong>not simulating weather from scratch</strong>. All 11 storms are real NOAA NEXRAD Level-II S-band volumes, and our held-out <code>KDDC</code> test case contains <strong>real physical wind-farm clutter</strong>.</p>
-        <ul>
-          <li><strong>Forward-modeled attenuation:</strong> S-band (2.8 GHz) barely attenuates in rain, so we treat real S-band storms as unattenuated truth and apply two-way X/Ku-band rain physics ($A_H, \text{PIA}_H, \Phi_{DP}$, MDS) to create exact paired training/test data.</li>
-          <li><strong>Synthetic wind farms (training labels only):</strong> To get pixel-exact clutter masks for training, Day 3 injects KDDC-calibrated synthetic turbine clusters onto clean storms—while keeping untouched real <code>KDDC</code> wind farms as our zero-shot test.</li>
-        </ul>
+    <div class="primer-rows">
+      <!-- ROW 1: Real vs. Modeled -->
+      <div class="primer-row">
+        <div class="primer-text">
+          <span class="q-tag">What Is Real vs. Modeled?</span>
+          <h3>Real Weather &amp; Real Clutter — Targeted Physics Forward Models</h3>
+          <p>We are <strong>not simulating weather from scratch</strong>. All 11 storms are real NOAA NEXRAD Level-II S-band volumes, and our held-out <code>KDDC</code> test case contains <strong>real physical wind-farm clutter</strong>.</p>
+          <ul>
+            <li><strong>Forward-modeled attenuation:</strong> S-band (2.8 GHz) barely attenuates in rain, so we treat real S-band storms as unattenuated truth and apply two-way X/Ku-band rain physics ($A_H, \text{PIA}_H, \Phi_{DP}$, MDS) to generate exact paired training/test data.</li>
+            <li><strong>Synthetic wind farms (training labels only):</strong> To obtain pixel-exact clutter masks for training, Day 3 injects KDDC-calibrated synthetic turbine clusters onto clean storms—while keeping untouched real <code>KDDC</code> wind farms as our zero-shot test.</li>
+          </ul>
+        </div>
+        <figure class="primer-media" style="margin:0;">
+          <img src="__IMG_REAL_VS_MOD__" alt="Real NOAA S-Band KFWS bow echo vs forward-modeled X-Band rain shadow" />
+          <figcaption class="primer-caption">
+            <strong>Real S-Band &rarr; Forward-Modeled X-Band (`KFWS`, 2024-05-28 11:21Z):</strong> Authentic NOAA S-band storm reflectivity (left) passed through two-way 9.4 GHz rain physics yields the heavily attenuated X-band observation (right), where 27.1% of severe $\ge 40\text{ dBZ}$ gates vanish inside the red blind-zone contour.
+          </figcaption>
+        </figure>
       </div>
 
-      <div class="primer-card">
-        <span class="q-tag">Radar Architecture Assumed</span>
-        <h4>Pulsed Dual-Pol Doppler Weather Radar (Not CW)</h4>
-        <p>We do <strong>not</strong> assume Continuous-Wave (CW) or FMCW radar. Everything here targets <strong>ground-based, mechanically scanning, pulsed Dual-Polarization (H+V) Doppler weather radars</strong>:</p>
-        <ul>
-          <li><strong>Truth reference:</strong> NOAA <strong>WSR-88D (NEXRAD)</strong> — pulsed S-band (2.8 GHz, ~10 cm), 0.95&deg; pencil beam, split-cut surveillance/Doppler scans yielding polar moments $(Z, v, Z_{DR}, \rho_{hv}, \Phi_{DP})$ on 0.5&deg; &times; 250 m gates.</li>
-          <li><strong>Target commercial hardware:</strong> Compact <strong>pulsed Dual-Pol X-band (9.4 GHz, ~3 cm)</strong> and <strong>Ku-band (13.6 GHz)</strong> gap-filling or mobile weather radars (e.g., Climavision), which trade smaller dishes for severe rain attenuation.</li>
-        </ul>
+      <!-- ROW 2: Radar Architecture Assumed (Inline Vector Schematic) -->
+      <div class="primer-row reverse">
+        <div class="primer-text">
+          <span class="q-tag">Radar Architecture Assumed</span>
+          <h3>Pulsed Dual-Pol Doppler Weather Radar (Not CW)</h3>
+          <p>We do <strong>not</strong> assume Continuous-Wave (CW) or FMCW radar. Everything here targets <strong>ground-based, mechanically scanning, pulsed Dual-Polarization (H+V) Doppler weather radars</strong>:</p>
+          <ul>
+            <li><strong>Truth reference:</strong> NOAA <strong>WSR-88D (NEXRAD)</strong> — pulsed S-band (2.8 GHz, ~10.7 cm), 0.95&deg; pencil beam, split-cut surveillance/Doppler scans yielding polar moments $(Z, v, Z_{DR}, \rho_{hv}, \Phi_{DP})$ on 0.5&deg; &times; 250 m range gates.</li>
+            <li><strong>Target commercial hardware:</strong> Compact <strong>pulsed Dual-Pol X-band (9.4 GHz, ~3.2 cm)</strong> and <strong>Ku-band (13.6 GHz)</strong> gap-filling or mobile weather radars (e.g., Climavision), which trade much smaller antennas for severe rain attenuation.</li>
+          </ul>
+        </div>
+        <figure class="primer-media" style="margin:0;">
+          <svg viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Pulsed Dual-Pol S-Band vs X-Band Weather Radar Architecture Schematic">
+            <rect width="760" height="360" fill="#FFFFFF" rx="6"/>
+            <!-- Header bar -->
+            <text x="20" y="26" font-family="Inter, sans-serif" font-size="13.5" font-weight="700" fill="#161B22">Pulsed Dual-Pol (H+V) Weather Radar: S-Band Reference vs. X-Band Gap-Filler</text>
+            <line x1="20" y1="36" x2="740" y2="36" stroke="#E2DFD7" stroke-width="1"/>
+
+            <!-- Left Column: Two Radars Compared -->
+            <!-- S-band WSR-88D -->
+            <rect x="20" y="48" width="215" height="132" rx="8" fill="#FAF9F6" stroke="#157F5B" stroke-width="1.3"/>
+            <text x="32" y="67" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#157F5B">TRUTH: NOAA WSR-88D (S-BAND)</text>
+            <!-- Radome tower icon -->
+            <rect x="52" y="132" width="22" height="36" fill="#C9C4B8" rx="2"/>
+            <line x1="46" y1="168" x2="80" y2="168" stroke="#5C6778" stroke-width="2"/>
+            <circle cx="63" cy="112" r="24" fill="#FFFFFF" stroke="#157F5B" stroke-width="2"/>
+            <path d="M46 112 A17 17 0 0 1 80 112" fill="none" stroke="#157F5B" stroke-width="1.2" stroke-dasharray="3,2"/>
+            <circle cx="63" cy="112" r="3" fill="#157F5B"/>
+            <text x="98" y="92" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#161B22">2.8 GHz (&lambda; = 10.7 cm)</text>
+            <text x="98" y="110" font-family="Inter, sans-serif" font-size="10.8" fill="#364152">&bull; 8.5 m dish, 0.95&deg; beam</text>
+            <text x="98" y="126" font-family="Inter, sans-serif" font-size="10.8" fill="#364152">&bull; 250 m pulsed gates</text>
+            <text x="98" y="142" font-family="Inter, sans-serif" font-size="10.8" fill="#157F5B" font-weight="600">&bull; ~0.01 dB/km rain loss</text>
+            <text x="98" y="158" font-family="Inter, sans-serif" font-size="10.5" fill="#5C6778">Sees straight through storms</text>
+
+            <!-- X-band Gap Filler -->
+            <rect x="20" y="194" width="215" height="148" rx="8" fill="#FAF9F6" stroke="#1E4D8C" stroke-width="1.3"/>
+            <text x="32" y="213" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#1E4D8C">TARGET: COMPACT X-BAND</text>
+            <!-- Compact radar icon -->
+            <rect x="56" y="284" width="14" height="36" fill="#C9C4B8" rx="2"/>
+            <line x1="48" y1="320" x2="78" y2="320" stroke="#5C6778" stroke-width="2"/>
+            <circle cx="63" cy="272" r="14" fill="#FFFFFF" stroke="#1E4D8C" stroke-width="2"/>
+            <circle cx="63" cy="272" r="2.5" fill="#1E4D8C"/>
+            <text x="90" y="238" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#161B22">9.4 GHz (&lambda; = 3.2 cm)</text>
+            <text x="90" y="256" font-family="Inter, sans-serif" font-size="10.8" fill="#364152">&bull; ~2.4 m dish (12&times; smaller)</text>
+            <text x="90" y="272" font-family="Inter, sans-serif" font-size="10.8" fill="#364152">&bull; Pulsed Dual-Pol (H+V)</text>
+            <text x="90" y="288" font-family="Inter, sans-serif" font-size="10.8" fill="#C84B28" font-weight="600">&bull; 20–45+ dB two-way PIA</text>
+            <text x="90" y="304" font-family="Inter, sans-serif" font-size="10.5" fill="#5C6778">Blinded behind heavy rain</text>
+            <text x="90" y="324" font-family="JetBrains Mono, monospace" font-size="9.8" fill="#B91C1C" font-weight="600">NOT CW / NOT FMCW</text>
+
+            <!-- Center: Pulsed H+V Dual-Pol Range-Gated Beam -->
+            <rect x="252" y="48" width="242" height="294" rx="8" fill="#FFFFFF" stroke="#E2DFD7" stroke-width="1.2"/>
+            <text x="266" y="68" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#364152">PULSED H + V RANGE-GATED BEAM</text>
+
+            <!-- Range gate ticks -->
+            <line x1="266" y1="154" x2="482" y2="154" stroke="#C9C4B8" stroke-width="1" stroke-dasharray="3,3"/>
+            <rect x="278" y="138" width="32" height="32" fill="rgba(30,77,140,0.08)" stroke="#1E4D8C" stroke-width="1"/>
+            <rect x="314" y="138" width="32" height="32" fill="rgba(30,77,140,0.12)" stroke="#1E4D8C" stroke-width="1"/>
+            <rect x="350" y="138" width="32" height="32" fill="rgba(200,75,40,0.12)" stroke="#C84B28" stroke-width="1"/>
+            <rect x="386" y="138" width="32" height="32" fill="rgba(200,75,40,0.16)" stroke="#C84B28" stroke-width="1"/>
+            <rect x="422" y="138" width="32" height="32" fill="rgba(185,28,28,0.16)" stroke="#B91C1C" stroke-width="1" stroke-dasharray="3,2"/>
+            <text x="368" y="185" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" fill="#5C6778">Gate 1  Gate 2  Gate 3  Gate 4  &lt;MDS</text>
+            <text x="368" y="199" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.2" fill="#364152">&Delta;r = 250 m &middot; 512 gates/ray (0–130 km)</text>
+
+            <!-- H and V pulse waves -->
+            <path d="M270 104 Q280 86 290 104 T310 104 T330 104 T350 104" fill="none" stroke="#1E4D8C" stroke-width="2.2"/>
+            <text x="360" y="102" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="600" fill="#1E4D8C">H-pol pulse (Z_H)</text>
+            <path d="M270 120 Q280 112 290 120 T310 120 T330 120 T350 120" fill="none" stroke="#C84B28" stroke-width="2.0" stroke-dasharray="4,2"/>
+            <text x="360" y="123" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="600" fill="#C84B28">V-pol pulse (Z_V)</text>
+
+            <!-- Moments box -->
+            <rect x="266" y="216" width="214" height="112" rx="6" fill="#FAF9F6" stroke="#E2DFD7"/>
+            <text x="276" y="234" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#161B22">5 Polar Moments per Gate:</text>
+            <text x="276" y="252" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#1E4D8C">Z     </text><text x="320" y="252" font-family="Inter, sans-serif" font-size="10.5" fill="#364152">Reflectivity (dBZ)</text>
+            <text x="276" y="269" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#1E4D8C">v     </text><text x="320" y="269" font-family="Inter, sans-serif" font-size="10.5" fill="#364152">Doppler velocity (m/s)</text>
+            <text x="276" y="286" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#1E4D8C">Z_DR  </text><text x="320" y="286" font-family="Inter, sans-serif" font-size="10.5" fill="#364152">H/V shape ratio (dB)</text>
+            <text x="276" y="303" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#1E4D8C">&rho;_hv  </text><text x="320" y="303" font-family="Inter, sans-serif" font-size="10.5" fill="#364152">H/V coherence (0..1)</text>
+            <text x="276" y="320" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#1E4D8C">&Phi;_DP  </text><text x="320" y="320" font-family="Inter, sans-serif" font-size="10.5" fill="#364152">Two-way phase shift (&deg;)</text>
+
+            <!-- Right Column: Target Scattering Physics -->
+            <!-- Oblate Raindrop -->
+            <rect x="510" y="48" width="230" height="138" rx="8" fill="#FAF9F6" stroke="#157F5B" stroke-width="1.2"/>
+            <text x="522" y="67" font-family="JetBrains Mono, monospace" font-size="10.3" font-weight="700" fill="#157F5B">OBLATE RAINDROP (WEATHER)</text>
+            <ellipse cx="560" cy="112" rx="22" ry="13" fill="rgba(21,127,91,0.22)" stroke="#157F5B" stroke-width="2"/>
+            <line x1="532" y1="112" x2="588" y2="112" stroke="#1E4D8C" stroke-width="1.4" stroke-dasharray="2,2"/>
+            <line x1="560" y1="93" x2="560" y2="131" stroke="#C84B28" stroke-width="1.4" stroke-dasharray="2,2"/>
+            <text x="596" y="96" font-family="Inter, sans-serif" font-size="10.8" fill="#161B22" font-weight="600">Smooth &amp; uniform</text>
+            <text x="596" y="113" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#157F5B">&rho;_hv &approx; 0.98–1.00</text>
+            <text x="596" y="129" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#1E4D8C">Z_DR &gt; 0, &Delta;&Phi;_DP &gt; 0</text>
+            <text x="596" y="147" font-family="Inter, sans-serif" font-size="10.2" fill="#5C6778">H-wave slows &amp; attenuates</text>
+            <text x="596" y="161" font-family="Inter, sans-serif" font-size="10.2" fill="#5C6778">more along wider axis</text>
+
+            <!-- Spinning Wind Turbine -->
+            <rect x="510" y="198" width="230" height="144" rx="8" fill="#FAF9F6" stroke="#C84B28" stroke-width="1.2"/>
+            <text x="522" y="217" font-family="JetBrains Mono, monospace" font-size="10.3" font-weight="700" fill="#C84B28">SPINNING TURBINE (CLUTTER)</text>
+            <!-- Turbine drawing -->
+            <line x1="556" y1="268" x2="556" y2="328" stroke="#364152" stroke-width="3.2"/>
+            <line x1="542" y1="328" x2="570" y2="328" stroke="#364152" stroke-width="2"/>
+            <line x1="556" y1="268" x2="556" y2="234" stroke="#C84B28" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="556" y1="268" x2="584" y2="284" stroke="#C84B28" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="556" y1="268" x2="528" y2="284" stroke="#C84B28" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="556" cy="268" r="4" fill="#161B22"/>
+            <circle cx="556" cy="268" r="24" fill="none" stroke="#C84B28" stroke-width="1" stroke-dasharray="3,3" opacity="0.65"/>
+            <text x="596" y="246" font-family="Inter, sans-serif" font-size="10.8" fill="#161B22" font-weight="600">60–80 m/s blade tips</text>
+            <text x="596" y="263" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#C84B28">Z = 45–67 dBZ spikes</text>
+            <text x="596" y="279" font-family="JetBrains Mono, monospace" font-size="10.2" fill="#C84B28">&rho;_hv &approx; 0.55–0.88</text>
+            <text x="596" y="296" font-family="Inter, sans-serif" font-size="10.2" fill="#5C6778">Defeats 0-m/s Doppler notch</text>
+            <text x="596" y="311" font-family="Inter, sans-serif" font-size="10.2" fill="#5C6778">&amp; mimics hail/TDS texture!</text>
+          </svg>
+          <figcaption class="primer-caption">
+            <strong>Pulsed Dual-Pol Weather Radar Physics:</strong> Both reference (S-band) and target (X/Ku-band) systems transmit pulsed H+V beams partitioned into 250 m range gates. Oblate raindrops create smooth $\Delta\Phi_{DP}$ and high $\rho_{hv}$, while spinning turbine blades inject 45–67 dBZ low-$\rho_{hv}$ spikes across non-zero Doppler velocities.
+          </figcaption>
+        </figure>
       </div>
 
-      <div class="primer-card">
-        <span class="q-tag">How We Verify Clutter Is Real</span>
-        <h4>Independent Federal Ground Truth (USGS + NOAA SPC)</h4>
-        <p>Rather than eyeballing radar blobs, we verify every clutter zone and storm core against two completely independent public databases:</p>
-        <ul>
-          <li><strong>USGS USWTDB (&le; 2016):</strong> Overlaying all 874 Kansas turbines standing on May 24, 2016 onto <code>KDDC</code> proves our 5 clutter zones sit directly on real turbine rows (<strong>96–100%</strong> of modern turbines hit $Z \ge 20\text{ dBZ}$ &amp; $\rho_{hv} &lt; 0.90$, peaking at 58–67.5 dBZ).</li>
-          <li><strong>NOAA SPC Storm Reports:</strong> 112 verified tornado, giant-hail (up to 5.00&Prime;), and 83 mph wind reports confirm the real supercell hook and bow-echo locations.</li>
-        </ul>
+      <!-- ROW 3: How We Verify Clutter Is Real -->
+      <div class="primer-row">
+        <div class="primer-text">
+          <span class="q-tag">How We Verify Clutter Is Real</span>
+          <h3>Independent Federal Ground Truth (USGS + NOAA SPC)</h3>
+          <p>Rather than eyeballing radar blobs, we verify every clutter zone and storm core against two completely independent public federal databases:</p>
+          <ul>
+            <li><strong>USGS USWTDB (&le; 2016):</strong> Overlaying all <strong>874 Kansas wind turbines</strong> standing on May 24, 2016 onto <code>KDDC</code> proves our 5 clutter zones sit pixel-for-pixel on real turbine rows (<strong>96–100%</strong> of modern turbines hit $Z \ge 20\text{ dBZ}$ &amp; $\rho_{hv} &lt; 0.90$, peaking at <strong>58–67.5 dBZ</strong>).</li>
+            <li><strong>NOAA SPC Storm Reports:</strong> <strong>112 verified tornado, giant-hail (up to 5.00&Prime;), and 83 mph wind reports</strong> independently confirm the real supercell hook echo and bow-echo locations.</li>
+          </ul>
+        </div>
+        <figure class="primer-media" style="margin:0;">
+          <img src="__IMG_USGS_PROOF__" alt="KDDC Dodge City radar reflectivity overlaid with USGS wind turbines and NOAA SPC tornado and hail reports" />
+          <figcaption class="primer-caption">
+            <strong>Direct Ground-Truth Match (`KDDC`, 2016-05-24 23:28Z):</strong> Black dots = real USGS wind turbines built &le; 2016; red triangles = NOAA SPC tornadoes (`23:30Z` 7 SW Dodge City); green diamonds = giant hail up to 5.00&Prime;. Every bright clutter cluster maps directly onto a real wind farm.
+          </figcaption>
+        </figure>
       </div>
 
-      <div class="primer-card">
-        <span class="q-tag">Measurement &amp; Physics Validation</span>
-        <h4>How Clutter Is Measured &amp; Models Are Audited</h4>
-        <ul>
-          <li><strong>Measuring clutter:</strong> Azimuth-wrapped 3&times;5 polar dual-pol/Doppler features ($Z, \rho_{hv}, \text{SD}(Z), \text{SD}(Z_{DR}), \text{SD}(\Phi_{DP}), |v|, \text{SD}(v)$) scored by <strong>wind-farm recall</strong> inside USGS footprints vs. <strong>false carveout</strong> on supercell cores ($Z \ge 45$) &amp; low-$\rho_{hv}$ hail/TDS.</li>
-          <li><strong>Validating attenuation physics:</strong> Uses peer-reviewed Bringi–Chandrasekar / Park et al. (2005) rain relations; verified internally via Hitschfeld–Bordan instability (266/250 rays) and ZPHI closure (1.45/1.77 dB surviving RMSE). <em>Next sim-to-real check:</em> co-located real S-band + X-band pairs (DOE ARM / CASA DFW).</li>
-          <li><strong>Validating synthetic clutter &amp; data integrity:</strong> Moment distributions calibrated directly to real <code>KDDC</code> turbines + 10 <code>pytest</code> invariants enforcing zero site overlap and <code>0.0</code> below-MDS input leakage.</li>
-        </ul>
+      <!-- ROW 4: Measurement & Physics Validation -->
+      <div class="primer-row reverse">
+        <div class="primer-text">
+          <span class="q-tag">Measurement &amp; Physics Validation</span>
+          <h3>How Clutter Is Measured &amp; Physics Models Are Audited</h3>
+          <ul>
+            <li><strong>Measuring clutter:</strong> Azimuth-wrapped 3&times;5 polar dual-pol/Doppler features ($Z, \rho_{hv}, \text{SD}(Z), \text{SD}(Z_{DR}), \text{SD}(\Phi_{DP}), |v|, \text{SD}(v)$) scored by <strong>wind-farm recall</strong> inside USGS footprints vs. <strong>false carveout</strong> on supercell cores ($Z \ge 45$) &amp; low-$\rho_{hv}$ hail/TDS.</li>
+            <li><strong>Validating attenuation physics:</strong> Uses peer-reviewed Bringi–Chandrasekar / Park et al. (2005) rain relations; audited internally via Hitschfeld–Bordan instability (266/250 rays) and ZPHI closure (1.45/1.77 dB surviving RMSE). <em>Next sim-to-real check:</em> co-located real S-band + X-band pairs (DOE ARM / CASA DFW).</li>
+            <li><strong>Validating synthetic clutter &amp; integrity:</strong> Moment distributions calibrated directly to real <code>KDDC</code> turbines + 10 automated <code>pytest</code> invariants enforcing zero site overlap and <code>0.0</code> below-MDS input leakage.</li>
+          </ul>
+        </div>
+        <figure class="primer-media" style="margin:0;">
+          <img src="__IMG_VALIDATION__" alt="KDDC dual-pol overlap between wind farms and hail/TDS alongside KFWS radial physics audit" />
+          <figcaption class="primer-caption">
+            <strong>Quantitative Audits:</strong> Left — real <code>KDDC</code> $(\rho_{hv}, \text{SD}(Z))$ distributions expose why local dual-pol filters confuse wind farms (blue) with supercell hail/TDS (orange). Right — <code>KFWS</code> radial physics audit confirms Hitschfeld–Bordan divergence, ZPHI recovery on surviving gates, and the red below-MDS blind wall.
+          </figcaption>
+        </figure>
       </div>
     </div>
   </section>
@@ -2173,8 +2555,15 @@ renderAll();
 def main() -> None:
     print("Building running Observatory Light HTML report for weather-radar-dsp...")
     data = build_report_data()
+    ov_imgs = data.pop("overview_images")
     json_blob = json.dumps(data, separators=(",", ":"))
-    html = HTML_TEMPLATE.replace("__REPORT_DATA_JSON__", json_blob)
+    html = (
+        HTML_TEMPLATE
+        .replace("__IMG_REAL_VS_MOD__", ov_imgs["real_vs_modeled"])
+        .replace("__IMG_USGS_PROOF__", ov_imgs["usgs_proof"])
+        .replace("__IMG_VALIDATION__", ov_imgs["validation"])
+        .replace("__REPORT_DATA_JSON__", json_blob)
+    )
 
     out_path = ROOT / "out" / "report.html"
     out_path.parent.mkdir(parents=True, exist_ok=True)
