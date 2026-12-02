@@ -870,6 +870,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>weather-radar-dsp — Running Project Report (Days 1–3)</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%231E4D8C'/><circle cx='16' cy='16' r='8' fill='none' stroke='%23FFFFFF' stroke-width='2'/><line x1='16' y1='16' x2='25' y2='9' stroke='%23FFFFFF' stroke-width='2.5'/></svg>" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
@@ -2191,7 +2192,7 @@ function renderDay2Spatial() {
 }
 
 function populateDay2AttTable() {
-  const m = D.day2.metrics.attenuation_recovery;
+  const m = D.day2.metrics.attenuation_baselines;
   const rows = [];
   for (const [slug, label] of [["kfws", "KFWS Bow Echo"], ["kddc", "KDDC Supercell"]]) {
     const c = m[slug];
@@ -2478,17 +2479,22 @@ function renderDay3Ktlx() {
 }
 
 function renderAll() {
-  renderKddcMap();
-  renderKfwsMap();
-  renderDay2Radial();
-  renderDay2Spatial();
-  renderDay2Pareto();
-  renderDay2Zoom();
-  renderDay3Splits();
-  renderDay3VolPreview(document.getElementById("volSelect").value);
-  renderDay3Patch();
-  renderDay3WfCal();
-  renderDay3Ktlx();
+  const fns = [
+    ["renderKddcMap", renderKddcMap],
+    ["renderKfwsMap", renderKfwsMap],
+    ["renderDay2Radial", renderDay2Radial],
+    ["renderDay2Spatial", renderDay2Spatial],
+    ["renderDay2Pareto", renderDay2Pareto],
+    ["renderDay2Zoom", renderDay2Zoom],
+    ["renderDay3Splits", renderDay3Splits],
+    ["renderDay3VolPreview", () => renderDay3VolPreview(document.getElementById("volSelect").value)],
+    ["renderDay3Patch", renderDay3Patch],
+    ["renderDay3WfCal", renderDay3WfCal],
+    ["renderDay3Ktlx", renderDay3Ktlx],
+  ];
+  for (const [name, fn] of fns) {
+    try { fn(); } catch (err) { console.error("Plot render failed:", name, err); }
+  }
 }
 
 // Init controls
