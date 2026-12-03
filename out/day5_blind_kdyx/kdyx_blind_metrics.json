@@ -1,0 +1,903 @@
+{
+  "schema_version": "1.0",
+  "experiment": "day5_blind_zeroshot_kdyx_second_site_generalization",
+  "data_provenance": {
+    "nexrad_archive": "NOAA/Unidata Level-II KDYX20240502_003030_V06 (real WSR-88D radar observations)",
+    "turbine_truth": "USGS US Wind Turbine Database (USWTDB) REST API v1, filtered to p_year <= 2024",
+    "model_weights": "Frozen Day 4 PolarClutterUNet checkpoint (trained on 7 non-KDYX sites, val-selected on KLSX+KLBB)"
+  },
+  "blind_split_verification": {
+    "blind_site": "KDYX",
+    "catalog_sites_train": [
+      "KBMX",
+      "KDMX",
+      "KHGX",
+      "KICT",
+      "KLOT",
+      "KOAX",
+      "KTLX"
+    ],
+    "catalog_sites_val": [
+      "KLBB",
+      "KLSX"
+    ],
+    "catalog_sites_test": [
+      "KDDC",
+      "KFWS"
+    ],
+    "strictly_disjoint": true
+  },
+  "radar_metadata": {
+    "site": "KDYX",
+    "raw_file": "KDYX20240502_003030_V06",
+    "timestamp_utc": "2024-05-02T00:30:30Z",
+    "elevation_deg": 0.527,
+    "lat_deg": 32.538502,
+    "lon_deg": -99.254333,
+    "alt_m": 481.0,
+    "grid_shape": [
+      720,
+      512
+    ],
+    "range_min_km": 2.125,
+    "range_max_km": 129.875
+  },
+  "usgs_turbine_summary": {
+    "max_year_filter": 2024,
+    "turbines_within_100km": 2064,
+    "turbines_within_135km_for_exact_grid_boundary": 4313,
+    "unique_projects_within_100km": 32,
+    "top_projects_within_100km": [
+      {
+        "project": "Young Wind Project",
+        "turbines_within_100km": 177
+      },
+      {
+        "project": "Buffalo Gap 2",
+        "turbines_within_100km": 144
+      },
+      {
+        "project": "Horse Hollow Wind Energy Center",
+        "turbines_within_100km": 140
+      },
+      {
+        "project": "Horse Hollow II",
+        "turbines_within_100km": 130
+      },
+      {
+        "project": "Inertia Wind Project",
+        "turbines_within_100km": 108
+      },
+      {
+        "project": "Lone Star II",
+        "turbines_within_100km": 100
+      },
+      {
+        "project": "Lone Star I",
+        "turbines_within_100km": 100
+      },
+      {
+        "project": "King Creek 1",
+        "turbines_within_100km": 96
+      },
+      {
+        "project": "Horse Creek Wind",
+        "turbines_within_100km": 91
+      },
+      {
+        "project": "Roadrunner",
+        "turbines_within_100km": 90
+      },
+      {
+        "project": "Trent Mesa",
+        "turbines_within_100km": 83
+      },
+      {
+        "project": "Azure Sky Wind Project",
+        "turbines_within_100km": 79
+      },
+      {
+        "project": "Callahan Divide",
+        "turbines_within_100km": 76
+      },
+      {
+        "project": "Willow Springs Wind Farm",
+        "turbines_within_100km": 74
+      },
+      {
+        "project": "Hackberry",
+        "turbines_within_100km": 72
+      }
+    ]
+  },
+  "objective_mask_counts": {
+    "usgs_wf_gates_z_ge_25_within_1p5km_r_le_100km": 1935,
+    "usgs_wf_cluster_gates_ge3_turbines_in_3km": 1935,
+    "usgs_wf_high_rho_ge_0p95_gates": 91,
+    "far_range_storm_overlapping_turbines_gt_100km": 0,
+    "storm_gt_5km_within_100km_z40": 0,
+    "storm_gt_5km_within_100km_z45": 0,
+    "storm_gt_5km_within_100km_z45_low_rho": 0,
+    "rain_gt_5km_full_129p9km_z15_rho_ge_0p92": 2132,
+    "ese_storm_gt_5km_gt_95km_z15_rho_ge_0p92": 1946,
+    "rain_gt_5km_full_129p9km_z25_rho_ge_0p92": 917,
+    "storm_gt_5km_full_129p9km_z40": 177,
+    "storm_gt_5km_full_129p9km_z45": 70,
+    "storm_gt_5km_full_129p9km_z45_low_rho": 0
+  },
+  "operating_points": {
+    "naive_rhohv_lt_0p88": {
+      "method": "naive_rhohv_lt_0.88",
+      "threshold": 0.5,
+      "usgs_wind_farm_1p5km": {
+        "gates_z_ge_25": 1935,
+        "excised_gates": 1635,
+        "excised_recall_pct": 84.5,
+        "cleanly_blanked_gates": 1635,
+        "cleanly_blanked_pct": 84.5,
+        "inpainted_instead_of_blanked_gates": 0,
+        "inpainted_instead_of_blanked_pct": 0.0,
+        "max_z_before_dbz": 68.5,
+        "residual_max_z_after_excision_dbz": 68.5,
+        "residual_max_z_after_inpainting_dbz": 68.5,
+        "residual_gates_z_ge_25_after_inpainting": 300
+      },
+      "usgs_wind_farm_cluster_ge3_in_3km": {
+        "gates_z_ge_25": 1935,
+        "excised_gates": 1635,
+        "excised_recall_pct": 84.5,
+        "cleanly_blanked_gates": 1635,
+        "cleanly_blanked_pct": 84.5,
+        "inpainted_instead_of_blanked_gates": 0,
+        "inpainted_instead_of_blanked_pct": 0.0,
+        "max_z_before_dbz": 68.5,
+        "residual_max_z_after_excision_dbz": 68.5,
+        "residual_max_z_after_inpainting_dbz": 68.5,
+        "residual_gates_z_ge_25_after_inpainting": 300
+      },
+      "storm_preservation_within_100km": {
+        "storm_z40": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        },
+        "storm_z45": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        },
+        "storm_z45_low_rho_lt_0p88": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        }
+      },
+      "storm_preservation_full_canonical_129p9km": {
+        "rain_z15_rho_ge_0p92": {
+          "gates": 2132,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "ese_storm_z15_rho_ge_0p92": {
+          "gates": 1946,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "rain_z25_rho_ge_0p92": {
+          "gates": 917,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "storm_z40": {
+          "gates": 177,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "storm_z45": {
+          "gates": 70,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "storm_z45_low_rho_lt_0p88": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        }
+      },
+      "usgs_wind_farm_by_project": {
+        "Century Oak Wind": {
+          "gates_z_ge_25": 673,
+          "excised_recall_pct": 88.1,
+          "cleanly_blanked_pct": 88.1,
+          "max_z_before_dbz": 64.0,
+          "residual_max_z_after_excision_dbz": 64.0
+        },
+        "Roadrunner": {
+          "gates_z_ge_25": 522,
+          "excised_recall_pct": 85.2,
+          "cleanly_blanked_pct": 85.2,
+          "max_z_before_dbz": 60.5,
+          "residual_max_z_after_excision_dbz": 52.5
+        },
+        "Lone Star II": {
+          "gates_z_ge_25": 246,
+          "excised_recall_pct": 92.3,
+          "cleanly_blanked_pct": 92.3,
+          "max_z_before_dbz": 66.0,
+          "residual_max_z_after_excision_dbz": 57.5
+        },
+        "Lone Star I": {
+          "gates_z_ge_25": 228,
+          "excised_recall_pct": 67.5,
+          "cleanly_blanked_pct": 67.5,
+          "max_z_before_dbz": 68.5,
+          "residual_max_z_after_excision_dbz": 68.5
+        },
+        "Ranchland Wind Project": {
+          "gates_z_ge_25": 173,
+          "excised_recall_pct": 85.5,
+          "cleanly_blanked_pct": 85.5,
+          "max_z_before_dbz": 49.0,
+          "residual_max_z_after_excision_dbz": 41.5
+        },
+        "Mesquite Sky": {
+          "gates_z_ge_25": 62,
+          "excised_recall_pct": 98.4,
+          "cleanly_blanked_pct": 98.4,
+          "max_z_before_dbz": 45.5,
+          "residual_max_z_after_excision_dbz": 37.5
+        },
+        "Hackberry": {
+          "gates_z_ge_25": 25,
+          "excised_recall_pct": 8.0,
+          "cleanly_blanked_pct": 8.0,
+          "max_z_before_dbz": 40.5,
+          "residual_max_z_after_excision_dbz": 40.5
+        },
+        "Elsinore": {
+          "gates_z_ge_25": 3,
+          "excised_recall_pct": 66.7,
+          "cleanly_blanked_pct": 66.7,
+          "max_z_before_dbz": 32.5,
+          "residual_max_z_after_excision_dbz": 32.0
+        },
+        "Young Wind Project": {
+          "gates_z_ge_25": 2,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 28.5,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Azure Sky Wind Project": {
+          "gates_z_ge_25": 1,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 25.5,
+          "residual_max_z_after_excision_dbz": null
+        }
+      }
+    },
+    "fuzzy_cmd_t45": {
+      "method": "fuzzy_cmd_t45",
+      "threshold": 0.45,
+      "usgs_wind_farm_1p5km": {
+        "gates_z_ge_25": 1935,
+        "excised_gates": 1849,
+        "excised_recall_pct": 95.6,
+        "cleanly_blanked_gates": 1849,
+        "cleanly_blanked_pct": 95.6,
+        "inpainted_instead_of_blanked_gates": 0,
+        "inpainted_instead_of_blanked_pct": 0.0,
+        "max_z_before_dbz": 68.5,
+        "residual_max_z_after_excision_dbz": 64.0,
+        "residual_max_z_after_inpainting_dbz": 64.0,
+        "residual_gates_z_ge_25_after_inpainting": 86
+      },
+      "usgs_wind_farm_cluster_ge3_in_3km": {
+        "gates_z_ge_25": 1935,
+        "excised_gates": 1849,
+        "excised_recall_pct": 95.6,
+        "cleanly_blanked_gates": 1849,
+        "cleanly_blanked_pct": 95.6,
+        "inpainted_instead_of_blanked_gates": 0,
+        "inpainted_instead_of_blanked_pct": 0.0,
+        "max_z_before_dbz": 68.5,
+        "residual_max_z_after_excision_dbz": 64.0,
+        "residual_max_z_after_inpainting_dbz": 64.0,
+        "residual_gates_z_ge_25_after_inpainting": 86
+      },
+      "storm_preservation_within_100km": {
+        "storm_z40": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        },
+        "storm_z45": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        },
+        "storm_z45_low_rho_lt_0p88": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        }
+      },
+      "storm_preservation_full_canonical_129p9km": {
+        "rain_z15_rho_ge_0p92": {
+          "gates": 2132,
+          "false_carveout_gates": 56,
+          "false_carveout_pct": 2.63
+        },
+        "ese_storm_z15_rho_ge_0p92": {
+          "gates": 1946,
+          "false_carveout_gates": 2,
+          "false_carveout_pct": 0.1
+        },
+        "rain_z25_rho_ge_0p92": {
+          "gates": 917,
+          "false_carveout_gates": 1,
+          "false_carveout_pct": 0.11
+        },
+        "storm_z40": {
+          "gates": 177,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "storm_z45": {
+          "gates": 70,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "storm_z45_low_rho_lt_0p88": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        }
+      },
+      "usgs_wind_farm_by_project": {
+        "Century Oak Wind": {
+          "gates_z_ge_25": 673,
+          "excised_recall_pct": 97.0,
+          "cleanly_blanked_pct": 97.0,
+          "max_z_before_dbz": 64.0,
+          "residual_max_z_after_excision_dbz": 64.0
+        },
+        "Roadrunner": {
+          "gates_z_ge_25": 522,
+          "excised_recall_pct": 96.9,
+          "cleanly_blanked_pct": 96.9,
+          "max_z_before_dbz": 60.5,
+          "residual_max_z_after_excision_dbz": 52.5
+        },
+        "Lone Star II": {
+          "gates_z_ge_25": 246,
+          "excised_recall_pct": 99.6,
+          "cleanly_blanked_pct": 99.6,
+          "max_z_before_dbz": 66.0,
+          "residual_max_z_after_excision_dbz": 57.5
+        },
+        "Lone Star I": {
+          "gates_z_ge_25": 228,
+          "excised_recall_pct": 92.1,
+          "cleanly_blanked_pct": 92.1,
+          "max_z_before_dbz": 68.5,
+          "residual_max_z_after_excision_dbz": 61.5
+        },
+        "Ranchland Wind Project": {
+          "gates_z_ge_25": 173,
+          "excised_recall_pct": 93.1,
+          "cleanly_blanked_pct": 93.1,
+          "max_z_before_dbz": 49.0,
+          "residual_max_z_after_excision_dbz": 39.5
+        },
+        "Mesquite Sky": {
+          "gates_z_ge_25": 62,
+          "excised_recall_pct": 98.4,
+          "cleanly_blanked_pct": 98.4,
+          "max_z_before_dbz": 45.5,
+          "residual_max_z_after_excision_dbz": 25.5
+        },
+        "Hackberry": {
+          "gates_z_ge_25": 25,
+          "excised_recall_pct": 28.0,
+          "cleanly_blanked_pct": 28.0,
+          "max_z_before_dbz": 40.5,
+          "residual_max_z_after_excision_dbz": 40.5
+        },
+        "Elsinore": {
+          "gates_z_ge_25": 3,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 32.5,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Young Wind Project": {
+          "gates_z_ge_25": 2,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 28.5,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Azure Sky Wind Project": {
+          "gates_z_ge_25": 1,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 25.5,
+          "residual_max_z_after_excision_dbz": null
+        }
+      }
+    },
+    "polar_clutter_unet_t50": {
+      "method": "polar_clutter_unet_t50",
+      "threshold": 0.5,
+      "usgs_wind_farm_1p5km": {
+        "gates_z_ge_25": 1935,
+        "excised_gates": 1935,
+        "excised_recall_pct": 100.0,
+        "cleanly_blanked_gates": 1845,
+        "cleanly_blanked_pct": 95.3,
+        "inpainted_instead_of_blanked_gates": 90,
+        "inpainted_instead_of_blanked_pct": 4.7,
+        "max_z_before_dbz": 68.5,
+        "residual_max_z_after_excision_dbz": null,
+        "residual_max_z_after_inpainting_dbz": 28.2,
+        "residual_gates_z_ge_25_after_inpainting": 31
+      },
+      "usgs_wind_farm_cluster_ge3_in_3km": {
+        "gates_z_ge_25": 1935,
+        "excised_gates": 1935,
+        "excised_recall_pct": 100.0,
+        "cleanly_blanked_gates": 1845,
+        "cleanly_blanked_pct": 95.3,
+        "inpainted_instead_of_blanked_gates": 90,
+        "inpainted_instead_of_blanked_pct": 4.7,
+        "max_z_before_dbz": 68.5,
+        "residual_max_z_after_excision_dbz": null,
+        "residual_max_z_after_inpainting_dbz": 28.2,
+        "residual_gates_z_ge_25_after_inpainting": 31
+      },
+      "storm_preservation_within_100km": {
+        "storm_z40": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        },
+        "storm_z45": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        },
+        "storm_z45_low_rho_lt_0p88": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        }
+      },
+      "storm_preservation_full_canonical_129p9km": {
+        "rain_z15_rho_ge_0p92": {
+          "gates": 2132,
+          "false_carveout_gates": 53,
+          "false_carveout_pct": 2.49
+        },
+        "ese_storm_z15_rho_ge_0p92": {
+          "gates": 1946,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "rain_z25_rho_ge_0p92": {
+          "gates": 917,
+          "false_carveout_gates": 1,
+          "false_carveout_pct": 0.11
+        },
+        "storm_z40": {
+          "gates": 177,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "storm_z45": {
+          "gates": 70,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "storm_z45_low_rho_lt_0p88": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        }
+      },
+      "usgs_wind_farm_by_project": {
+        "Century Oak Wind": {
+          "gates_z_ge_25": 673,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 94.8,
+          "max_z_before_dbz": 64.0,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Roadrunner": {
+          "gates_z_ge_25": 522,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 95.6,
+          "max_z_before_dbz": 60.5,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Lone Star II": {
+          "gates_z_ge_25": 246,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 66.0,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Lone Star I": {
+          "gates_z_ge_25": 228,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 68.5,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Ranchland Wind Project": {
+          "gates_z_ge_25": 173,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 87.3,
+          "max_z_before_dbz": 49.0,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Mesquite Sky": {
+          "gates_z_ge_25": 62,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 45.5,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Hackberry": {
+          "gates_z_ge_25": 25,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 60.0,
+          "max_z_before_dbz": 40.5,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Elsinore": {
+          "gates_z_ge_25": 3,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 32.5,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Young Wind Project": {
+          "gates_z_ge_25": 2,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 28.5,
+          "residual_max_z_after_excision_dbz": null
+        },
+        "Azure Sky Wind Project": {
+          "gates_z_ge_25": 1,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 25.5,
+          "residual_max_z_after_excision_dbz": null
+        }
+      }
+    },
+    "polar_clutter_unet_t50_classical_support_gate_ablation": {
+      "method": "polar_clutter_unet_t50_classical_support_gate",
+      "threshold": 0.5,
+      "usgs_wind_farm_1p5km": {
+        "gates_z_ge_25": 1935,
+        "excised_gates": 1935,
+        "excised_recall_pct": 100.0,
+        "cleanly_blanked_gates": 1935,
+        "cleanly_blanked_pct": 100.0,
+        "inpainted_instead_of_blanked_gates": 0,
+        "inpainted_instead_of_blanked_pct": 0.0,
+        "max_z_before_dbz": 68.5,
+        "residual_max_z_after_excision_dbz": null,
+        "residual_max_z_after_inpainting_dbz": null,
+        "residual_gates_z_ge_25_after_inpainting": 0
+      },
+      "usgs_wind_farm_cluster_ge3_in_3km": {
+        "gates_z_ge_25": 1935,
+        "excised_gates": 1935,
+        "excised_recall_pct": 100.0,
+        "cleanly_blanked_gates": 1935,
+        "cleanly_blanked_pct": 100.0,
+        "inpainted_instead_of_blanked_gates": 0,
+        "inpainted_instead_of_blanked_pct": 0.0,
+        "max_z_before_dbz": 68.5,
+        "residual_max_z_after_excision_dbz": null,
+        "residual_max_z_after_inpainting_dbz": null,
+        "residual_gates_z_ge_25_after_inpainting": 0
+      },
+      "storm_preservation_within_100km": {
+        "storm_z40": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        },
+        "storm_z45": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        },
+        "storm_z45_low_rho_lt_0p88": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        }
+      },
+      "storm_preservation_full_canonical_129p9km": {
+        "rain_z15_rho_ge_0p92": {
+          "gates": 2132,
+          "false_carveout_gates": 53,
+          "false_carveout_pct": 2.49
+        },
+        "ese_storm_z15_rho_ge_0p92": {
+          "gates": 1946,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "rain_z25_rho_ge_0p92": {
+          "gates": 917,
+          "false_carveout_gates": 1,
+          "false_carveout_pct": 0.11
+        },
+        "storm_z40": {
+          "gates": 177,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "storm_z45": {
+          "gates": 70,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": 0.0
+        },
+        "storm_z45_low_rho_lt_0p88": {
+          "gates": 0,
+          "false_carveout_gates": 0,
+          "false_carveout_pct": null
+        }
+      }
+    }
+  },
+  "pareto_sweeps": {
+    "fuzzy_cmd": [
+      {
+        "threshold": 0.25,
+        "usgs_wf_recall_pct": 99.7,
+        "usgs_wf_cleanly_blanked_pct": 99.7,
+        "usgs_wf_residual_max_z_dbz": 39.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 6.43,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 3.55,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 2.29,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.3,
+        "usgs_wf_recall_pct": 99.5,
+        "usgs_wf_cleanly_blanked_pct": 99.5,
+        "usgs_wf_residual_max_z_dbz": 61.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 4.6,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 1.64,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.65,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.35,
+        "usgs_wf_recall_pct": 99.0,
+        "usgs_wf_cleanly_blanked_pct": 99.0,
+        "usgs_wf_residual_max_z_dbz": 61.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 3.42,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.46,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.4,
+        "usgs_wf_recall_pct": 97.5,
+        "usgs_wf_cleanly_blanked_pct": 97.5,
+        "usgs_wf_residual_max_z_dbz": 61.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 3.05,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.21,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.45,
+        "usgs_wf_recall_pct": 95.6,
+        "usgs_wf_cleanly_blanked_pct": 95.6,
+        "usgs_wf_residual_max_z_dbz": 64.0,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 2.63,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.1,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.5,
+        "usgs_wf_recall_pct": 92.5,
+        "usgs_wf_cleanly_blanked_pct": 92.5,
+        "usgs_wf_residual_max_z_dbz": 64.0,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 2.25,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.55,
+        "usgs_wf_recall_pct": 87.8,
+        "usgs_wf_cleanly_blanked_pct": 87.5,
+        "usgs_wf_residual_max_z_dbz": 64.0,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 1.55,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.6,
+        "usgs_wf_recall_pct": 79.1,
+        "usgs_wf_cleanly_blanked_pct": 77.5,
+        "usgs_wf_residual_max_z_dbz": 68.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 0.89,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.0,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.65,
+        "usgs_wf_recall_pct": 71.2,
+        "usgs_wf_cleanly_blanked_pct": 67.5,
+        "usgs_wf_residual_max_z_dbz": 68.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 0.56,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.0,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.7,
+        "usgs_wf_recall_pct": 59.3,
+        "usgs_wf_cleanly_blanked_pct": 50.1,
+        "usgs_wf_residual_max_z_dbz": 68.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 0.33,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.0,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      }
+    ],
+    "polar_clutter_unet": [
+      {
+        "threshold": 0.05,
+        "usgs_wf_recall_pct": 100.0,
+        "usgs_wf_cleanly_blanked_pct": 95.3,
+        "usgs_wf_residual_max_z_dbz": null,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 6.33,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 3.13,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 1.42,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.1,
+        "usgs_wf_recall_pct": 100.0,
+        "usgs_wf_cleanly_blanked_pct": 95.3,
+        "usgs_wf_residual_max_z_dbz": null,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 4.03,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.92,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.33,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.2,
+        "usgs_wf_recall_pct": 100.0,
+        "usgs_wf_cleanly_blanked_pct": 95.3,
+        "usgs_wf_residual_max_z_dbz": null,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 3.38,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.21,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.3,
+        "usgs_wf_recall_pct": 100.0,
+        "usgs_wf_cleanly_blanked_pct": 95.3,
+        "usgs_wf_residual_max_z_dbz": null,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 3.14,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.05,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.4,
+        "usgs_wf_recall_pct": 100.0,
+        "usgs_wf_cleanly_blanked_pct": 95.3,
+        "usgs_wf_residual_max_z_dbz": null,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 2.95,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.05,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.5,
+        "usgs_wf_recall_pct": 100.0,
+        "usgs_wf_cleanly_blanked_pct": 95.3,
+        "usgs_wf_residual_max_z_dbz": null,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 2.49,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.6,
+        "usgs_wf_recall_pct": 99.7,
+        "usgs_wf_cleanly_blanked_pct": 95.0,
+        "usgs_wf_residual_max_z_dbz": 37.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 1.36,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.7,
+        "usgs_wf_recall_pct": 98.3,
+        "usgs_wf_cleanly_blanked_pct": 94.2,
+        "usgs_wf_residual_max_z_dbz": 52.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 0.8,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.8,
+        "usgs_wf_recall_pct": 95.3,
+        "usgs_wf_cleanly_blanked_pct": 92.4,
+        "usgs_wf_residual_max_z_dbz": 52.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 0.38,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      },
+      {
+        "threshold": 0.9,
+        "usgs_wf_recall_pct": 86.1,
+        "usgs_wf_cleanly_blanked_pct": 83.8,
+        "usgs_wf_residual_max_z_dbz": 52.5,
+        "rain_z15_rho_ge_0p92_false_carveout_pct": 0.05,
+        "ese_storm_z15_rho_ge_0p92_false_carveout_pct": 0.0,
+        "rain_z25_rho_ge_0p92_false_carveout_pct": 0.11,
+        "storm_z40_false_carveout_pct": 0.0,
+        "storm_z45_false_carveout_pct": 0.0
+      }
+    ]
+  },
+  "honest_scientific_interpretation": {
+    "headline_generalization": "Zero-shot PolarClutterUNet (pre-locked t=0.50) excises 100.0% (1,935/1,935) of real USGS-colocated wind-farm clutter gates (Z>=25 dBZ within 1.5 km) on unseen KDYX Texas mega-wind-farms with 0 unexcised gates remaining (residual max Z = None), outperforming Classical Fuzzy CMD (t=0.45: 95.6%, 86 unexcised gates up to 64.0 dBZ) and Naive rho_hv<0.88 (84.5%, 300 unexcised gates up to 68.5 dBZ). Notably, on the high-rho_hv Hackberry cluster (median rho_hv=0.945, n=25), PolarClutterUNet achieves 100.0% recall vs. 28.0% Fuzzy CMD and 8.0% Naive rho_hv.",
+    "site_shift_failure_mode_discovered": "Clear-air mega-cluster over-inpainting: Although PolarClutterUNet's clutter mask catches 100.0% of turbine gates, its neural weather_behind head falsely triggers on 90/1,935 (4.7%) clear-air turbine gates inside dense multi-project clusters (Century Oak, Roadrunner, Ranchland, Hackberry), inpainting 21.2-28.2 dBZ phantom echoes instead of blanking them (reducing cleanly_blanked_pct from 100.0% to 95.3%, slightly below Fuzzy CMD's 95.6%). Root cause: KDYX wind farms (~2,064 turbines <=100 km) are substantially denser/wider than synthetic training clusters (14-38 turbines). Ablation confirms gating neural excision with the classical non-clutter weather-support check immediately restores 100.0% clean blanking.",
+    "dataset_falsification_caveat": "KDYX20240502_003030_V06 contains 0 storm core gates (Z>=40 dBZ >5 km from turbines) within 100 km and 0 low-rho_hv hail/TDS gates (Z>=45 & rho_hv<0.88) anywhere inside the 129.875 km canonical grid. Real convective weather enters at 107.4-129.9 km ESE (177 gates Z>=40 dBZ, 70 gates Z>=45 dBZ, peak 61.5 dBZ, pure rain rho_hv>=0.938), where ALL three methods achieve 0.00% severe-core false carveout, and PolarClutterUNet achieves 0.00% false carveout on all 1,946 ESE storm rain gates (Z>=15 & rho_hv>=0.92). Consequently, this blind KDYX volume strongly validates cross-site wind-farm generalization and exposes the mega-cluster over-inpainting flaw, but does NOT independently re-test low-rho_hv tornadic debris/hail preservation (which remains anchored on held-out KDDC)."
+  },
+  "reproducibility_receipt": {
+    "generated_utc": "2026-12-03T02:15:57.969455+00:00",
+    "git_head_sha": "42d120df8e8db69f6c366f3b0da41f84cbe36a4b",
+    "raw_nexrad_sha256": "f7fa065955c9fb874518b19dc05c37fdec01ef8d72196993facd8ba19036d469",
+    "checkpoint_sha256": "0fa0bd5e36e5c9514da97d3a1bea145259cc11f85ea335d8ae4a138db3d04bc2",
+    "device": "cuda",
+    "device_name": "NVIDIA GeForce RTX 5070 Laptop GPU",
+    "python_version": "3.12.3",
+    "torch_version": "2.11.0+cu128"
+  }
+}
