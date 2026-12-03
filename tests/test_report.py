@@ -80,10 +80,10 @@ def test_report_html_and_docs_mirror_integrity() -> None:
         finally:
             tmp_path.unlink(missing_ok=True)
 
-    # Required UI sections, Days 1–4 badges, Plotly divs, and bidirectional ./showcase.html links
+    # Required UI sections, Days 1–5 badges, Plotly divs, and bidirectional ./showcase.html links
     required_snippets = [
         "plotly-2.35.2.min.js",
-        "Days 1–4 Complete",
+        "Days 1–5 Complete",
         'href="./showcase.html"',
         "Open Interactive Executive Showcase",
         'id="overview"',
@@ -96,6 +96,9 @@ def test_report_html_and_docs_mirror_integrity() -> None:
         'id="day4-sim2real"',
         'id="day4-edge"',
         'id="day4_v2_card"',
+        'id="day5"',
+        'id="table_day5_cascade"',
+        'id="table_day5_kdyx"',
         'id="roadmap"',
         'id="plot_day1_kddc_map"',
         'id="plot_day1_kfws_map"',
@@ -189,6 +192,21 @@ def test_report_embedded_json_all_days_schema() -> None:
     assert clt_edge["onnx_cpu_fp32_ms"] == 572.2
     assert clt_edge["onnx_cpu_int8_ms"] == 623.0
     assert clt_edge["onnx_int8_mb"] == 4.32
+    att_edge = next(r for r in d4["edge_benchmarks"]["rows"] if r["name"] == "PolarAttenuationUNet (v1)")
+    assert att_edge["onnx_cpu_fp32_ms"] == 1412.0
+    assert att_edge["onnx_fp32_mb"] == 16.92
+    assert att_edge["onnx_cpu_int8_ms"] == 1121.9
+    assert att_edge["onnx_int8_mb"] == 5.61
+
+    # Day 5 — Unified 2-Stage Pipeline & Blind KDYX Generalization
+    d5 = data["day5"]
+    assert d5["ready"] is True
+    assert d5["throughput"]["gpu_fp16_ms"] == 111.25
+    assert d5["throughput"]["onnx_int8_mb"] == 9.93
+    assert len(d5["kddc_cascade"]["rows"]) == 5
+    assert d5["kdyx_blind"]["turbines_within_100km"] == 2064
+    assert d5["kdyx_blind"]["storm_z45_low_rho_gates"] == 0
+    assert len(d5["kdyx_blind"]["rows"]) == 4
 
 
 def test_day4_v2_autodetection_hook(tmp_path: Path) -> None:
