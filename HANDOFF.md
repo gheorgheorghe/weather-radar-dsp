@@ -1,28 +1,35 @@
-# Session Handoff — `weather-radar-dsp` (Day 4 / Week 3 AI+Physics Training Ready)
+# Session Handoff — `weather-radar-dsp` (Day 4 Complete — Week 4 Interactive Showcase Ready)
 
-## Current State (Completed on Days 1–3 — Dec 2, 2026)
-- **Repo:** `/home/gheorghe/.gemini/antigravity/scratch/weather-radar-dsp` (git `main`, Python 3.12 `.venv` with `torch==2.11.0+cu128`, `arm-pyart`, `cmweather`, `numpy`, `scipy`, `matplotlib`, `pytest`).
-- **GPU Verified:** `NVIDIA GeForce RTX 5070 Laptop GPU` (CUDA 12.8, `bfloat16` AMP verified on both `AttenuationPatchDataset` and `ClutterPatchDataset` `DataLoader`s: `115 MB` / `61 MB` peak VRAM at batch size 8).
+## Current State (Completed through Day 4 — Dec 2, 2026)
+- **Repo:** `/home/gheorghe/.gemini/antigravity/scratch/weather-radar-dsp` (git `main`, Python 3.12 `.venv` with `torch==2.11.0+cu128`, `onnx==1.23.2`, `onnxruntime==1.32.0`, `arm-pyart`, `cmweather`, `numpy`, `scipy`, `matplotlib`, `pytest`).
+- **GPU:** `NVIDIA GeForce RTX 5070 Laptop GPU` (CUDA 12.8, `bfloat16` AMP).
 - **11 Real Public NEXRAD Level-II Volumes Cached (`data/raw/` → standardized `(720, 512)` sweeps in `data/processed/sweeps/`):**
-  - **Train (7 distinct radar sites & storm events):** `KTLX` (2013 Moore EF5), `KICT` (2022 Andover EF3), `KDMX` (2020 Iowa Derecho — 18.2% `<MDS`, 3,585 hail/TDS hard negatives), `KOAX` (2024 Elkhorn EF4), `KHGX` (2024 Houston Derecho — 19.8% `<MDS`), `KLOT` (2020 Chicago Derecho — 14.6% `<MDS`), `KBMX` (2021 Pelham AL supercell).
-  - **Val (2 distinct radar sites & storm events):** `KLSX` (2021 Quad-State supercell/squall — 16.2% `<MDS`), `KLBB` (2023 Matador TX supercell — 19.6% `<MDS`).
-  - **Held-Out Test (exact Day 1–2 benchmarks — strictly untouched during train/val):** `KFWS` (2024 Dallas–Fort Worth bow echo — 27.1% `<MDS`), `KDDC` (2016 Dodge City 71 dBZ supercell + 5 real KS wind farms + 5,379 TDS/hail gates).
-- **Implemented Modules (`pytest` 10/10 passing):**
-  - `src/weather_dsp/nexrad.py`: Public AWS S3 fetcher + dual-pol-aware split-cut surveillance/Doppler alignment (fixed SAILS Doppler-only cut selection bug on `KDMX`/`KLOT`).
-  - `src/weather_dsp/physics.py`: $\rho_{hv}$-gated two-way $A_H(Z)$ / $\text{PIA}_H$ + range-dependent MDS forward model (X-band 9.4 GHz & Ku-band 13.6 GHz).
-  - `src/weather_dsp/attenuation_baselines.py`: Realistic noisy X-band $\Phi_{DP}$ forward model, Hitschfeld–Bordan (1954), ZPHI (Testud et al. 2000), and quantitative evaluator.
-  - `src/weather_dsp/clutter_baselines.py`: Azimuth-wrapped polar texture extractor, Dual-Pol Fuzzy-Logic CMD, polar Gaussian inpainting, and KDDC 5-wind-farm vs. supercell TDS evaluator.
-  - `src/weather_dsp/dataset.py`: Strictly site- & event-disjoint multi-volume catalog, canonical `(720, 512)` polar grid standardization, zero-leakage 7-channel X-band attenuation sample builder + dual surviving/blind-zone scorer, KDDC-calibrated synthetic wind-farm injector (clear-air + storm-embedded + clean supervision mask preserving real TDS hard negatives), and PyTorch `AttenuationPatchDataset` & `ClutterPatchDataset` with circular azimuth wrap and azimuth-flip augmentation.
-  - `scripts/run_day1.py`, `scripts/run_day2.py`, `scripts/run_day3.py`: Reproduce all outputs in `out/day1/`, `out/day2/`, and `out/day3/`.
-- **Exported PyTorch Shards (`data/processed/patches/` & `data/processed/manifest.json`):**
-  - **Attenuation (`[7, 64, 512]` full 0–130 km radial sectors):** `483` train (3 domain-randomized physics realizations/vol, 96.9 MB), `24` val (4.8 MB), `24` test (5.0 MB). Zero below-MDS leakage verified across all shards.
-  - **Clutter (`[10, 64, 256]` polar patches):** `1,416` train (210.1 MB), `42` val (6.2 MB), `48` test (7.9 MB). Synthetic wind-farm calibration matches real `KDDC` 5 wind farms (`ρ_hv` 0.79 vs. 0.79, `SD(Φ_DP)` 36.9° vs. 32.6°, `SD(Z)` 8.1 vs. 10.0 dB, `SD(v)` 4.7 vs. 5.2 m/s).
+  - **Train (7 sites):** `KTLX`, `KICT`, `KDMX`, `KOAX`, `KHGX`, `KLOT`, `KBMX`.
+  - **Val (2 sites — strict checkpoint selection):** `KLSX`, `KLBB`.
+  - **Held-Out Test (untouched during train/val):** `KFWS` (2024 bow echo, 27.1% `<MDS`), `KDDC` (2016 71 dBZ supercell + 5 real KS wind farms + 5,071 TDS/hail gates).
 
-## Immediate Next Task (Day 4 / Week 3 — RTX 5070 Physics-Constrained AI Models)
-1. **Physics-Constrained Polar U-Net / ConvNeXt for X-Band Attenuation Recovery (`src/weather_dsp/models_attenuation.py`):**
-   - Train on `attenuation_train.npz` (selecting checkpoint on `attenuation_val.npz`), leveraging circular-azimuth convolutions (`padding_mode='circular'` along azimuth!), monotonic cumulative $\text{PIA}_H$ head ($A_H \ge 0 \implies \text{PIA}_H = 2\int A_H\,dr$), and MDS extinction physics inequality (`Z_pred - PIA_pred <= MDS(r)` inside extinguished blind zones).
-   - Benchmark zero-shot on held-out `KFWS` & `KDDC` against ZPHI across **both surviving gates AND extinguished `<MDS` blind zones**.
-2. **Polar Context U-Net for Wind-Farm Clutter Excision & Embedded-Clutter Inpainting (`src/weather_dsp/models_clutter.py`):**
-   - Train on `clutter_train.npz` with hard-negative upweighting on `storm_tds_mask` and clean `supervision_mask` + masked L1 inpainting loss on `embedded_clutter_mask` (`z_clean_dbz`).
-   - Benchmark zero-shot on the 5 real `KDDC` wind farms vs. supercell TDS Pareto curve (target: $\ge 95\%$ wind-farm recall with $<5\%$ hail/TDS carveout!).
-3. **Edge-Latency Benchmark:** Export FP16 / ONNX / INT8 inference timings (ms per full 720×512 PPI sweep) alongside accuracy for the Week 4 interactive web showcase.
+## Day 4 Physics-Constrained AI Models (Completed on RTX 5070)
+1. **`src/weather_dsp/models_attenuation.py` + `scripts/train_attenuation.py` (`PolarAttenuationUNet`):**
+   - Circular-azimuth `PolarConv2d` + exact circular `polar_upsample2d` (verified circular shift equivariance), 6 strictly causal radial physics channels (zero `<MDS` leakage), monotonic cumulative $\text{PIA}_H(r) = 2\Delta r \sum A_H(s)$ ($A_H \ge 0$), ZPHI residual surviving head, and MDS extinction inequality loss.
+   - **Zero-shot Held-Out `KFWS`:** Surviving severe RMSE **`1.44 → 1.18 dB`**, extinguished `<MDS` severe recovery **`0.0% → 75.3%`** (`8.40 dB` RMSE, `40.5%` within ±5 dB), **all-severe recovery `72.3% → 91.8%`**, `100%` monotonic PIA, **`99.9%`** MDS compliance, **`0.000%`** clear-air severe FA.
+   - **Zero-shot Held-Out `KDDC`:** Surviving severe RMSE **`1.71 → 1.57 dB`**, all-severe recovery **`82.9% → 85.5%`**, **`99.5%`** MDS compliance, **`0.000%`** clear-air severe FA.
+   - **Val `KLSX` / `KLBB`:** Extinguished `<MDS` severe recovery **`91.9% / 100.0%`** (`4.76 / 2.85 dB` RMSE).
+   - **Edge Footprint & Latency (`(1, 7, 720, 512)` full sweep):** `3.775M` params (`15.1 MB` FP32 / `7.55 MB` FP16 / `3.77 MB` INT8), `105.9 GMACs`, **`57.6 ms`** BF16 / **`58.3 ms`** FP16 / **`68.1 ms`** FP32 on RTX 5070 (`629 MB` peak VRAM).
+2. **`src/weather_dsp/models_clutter.py` + `scripts/train_clutter.py` (`PolarClutterUNet`):**
+   - Wide-context circular-azimuth Polar U-Net + dilated Polar ASPP bottleneck, hard-negative TDS weighting (`28×`), soft real non-meteorological weak supervision (`~sup & CMD >= 0.55`) on training volumes, and joint embedded-clutter reflectivity inpainting (`3.48 dB` RMSE on `kfws_synth` vs. Gaussian `3.50 dB`).
+   - **Zero-shot Real `KDDC` (5 KS wind farms vs. 71 dBZ supercell TDS, `thr=0.50`):**
+     - **Wind-farm recall:** **`98.5%`** (`89.8%` cleanly blanked) vs. Classical Fuzzy CMD `92.1%` / Naive $\rho_{hv}$ `68.7%`.
+       Per-farm: `WF1 Cimarron East` **`100.0%`**, `WF2 Cimarron West` **`100.0%`**, `WF3 Ensign` **`90.9%`**, `WF4 Spearville` **`98.9%`**, `WF5 Bucklin SE Embedded` **`100.0%`** (vs. Fuzzy CMD `76.6%`).
+     - **Supercell core carveout ($Z \ge 45$ dBZ):** **`0.2%`** (vs. Fuzzy CMD `7.2%` — 36× lower).
+     - **Low-$\rho_{hv}$ Hail / Tornado Debris Signature carveout:** **`0.3%`** (vs. Fuzzy CMD **`29.9%`** — **100× lower**; and at `thr=0.65`: `97.1%` WF recall at **`0.1%`** TDS FP vs. Fuzzy CMD's `49.3%` TDS FP at `97.1%` recall — **493× lower**!).
+   - **Edge Footprint & Latency (`(1, 10, 720, 512)` full sweep):** `3.774M` params (`15.1 MB` FP32 / `7.55 MB` FP16 / `3.77 MB` INT8), `105.6 GMACs`, **`56.5 ms`** BF16 / **`56.9 ms`** FP16 GPU (`608 MB` VRAM), **`572.2 ms`** ONNX FP32 CPU (`15.41 MB`), **`623.0 ms`** ONNX INT8 CPU (**`4.32 MB`**).
+3. **Saved Outputs (`out/day4/`):**
+   - `attenuation_metrics.json`, `clutter_metrics.json`
+   - `kfws_attenuation_ai_showdown.png`, `kfws_attenuation_ai_radial.png`, `kddc_attenuation_ai_showdown.png`
+   - `kddc_clutter_ai_showdown.png`, `kddc_clutter_pareto_breakthrough.png`
+   - `checkpoints/{attenuation,clutter}_polar_unet.pt` + `checkpoints/onnx/clutter_unet_{fp32,int8}.onnx` (gitignored).
+4. **Tests:** `tests/test_day4_models.py` added; full `pytest` suite **20/20 passing**.
+
+## Next Steps (Week 4 Interactive Showcase & Outreach)
+1. Fold Day 4 AI+Physics results (before/after sweeps, KDDC Pareto breakthrough chart, KFWS radial blind-zone recovery, and FP16/ONNX/INT8 edge-latency table) into the interactive GitHub Pages showcase (`scripts/build_report.py` / `scripts/build_showcase.py` → `docs/index.html`).
+2. Begin Wave 1/2 discovery & executive outreach armed with the live clickable before/after demo.

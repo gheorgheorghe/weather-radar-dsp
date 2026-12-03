@@ -5,3 +5,8 @@ __pycache__/
 data/raw/
 data/processed/
 *.part
+*.pt
+*.onnx
+*.npz
+out/day4/checkpoints/
+out/day4_v2/checkpoints/

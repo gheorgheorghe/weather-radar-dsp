@@ -1,0 +1,1085 @@
+{
+  "train_summary": {
+    "checkpoint_path": "/home/gheorghe/.gemini/antigravity/scratch/weather-radar-dsp/out/day4/checkpoints/clutter_polar_unet.pt",
+    "device_name": "NVIDIA GeForce RTX 5070 Laptop GPU",
+    "train_elapsed_sec": 472.4,
+    "peak_train_vram_mb": 2143.2,
+    "best_epoch": 30,
+    "best_val_metrics": {
+      "val_loss": 1.4035,
+      "val_recall_pct": 98.9,
+      "val_precision_pct": 12.3,
+      "val_f1_pct": 21.9,
+      "val_embedded_recall_pct": 98.0,
+      "val_tds_false_carveout_pct": 4.55,
+      "val_embedded_inpaint_rmse_db": 3.77
+    },
+    "train_config": {
+      "epochs": 30,
+      "batch_size": 24,
+      "lr": 0.0012,
+      "min_lr": 2e-05,
+      "weight_decay": 0.0001,
+      "base_ch": 32,
+      "dropout": 0.1,
+      "grad_clip_norm": 1.5,
+      "ema_decay": 0.99,
+      "use_feature_jitter": true,
+      "seed": 101,
+      "use_amp": true,
+      "num_workers": 0
+    }
+  },
+  "kddc_real_benchmarks": {
+    "naive_rhohv": {
+      "method": "naive_rhohv_lt_0.88",
+      "threshold": 0.5,
+      "wind_farms_overall": {
+        "total_gates_z_ge_25": 1562,
+        "excised_recall_pct": 68.7,
+        "cleanly_blanked_pct": 63.8
+      },
+      "wind_farms_by_site": {
+        "WF1_Cimarron_East_WNW": {
+          "gates_z_ge_25": 434,
+          "excised_pct": 58.5,
+          "cleanly_blanked_pct": 53.9,
+          "max_z_before_dbz": 67.5,
+          "max_z_after_excision_dbz": 67.5
+        },
+        "WF2_Cimarron_West_WNW": {
+          "gates_z_ge_25": 264,
+          "excised_pct": 61.4,
+          "cleanly_blanked_pct": 60.2,
+          "max_z_before_dbz": 61.0,
+          "max_z_after_excision_dbz": 61.0
+        },
+        "WF3_Ensign_WSW": {
+          "gates_z_ge_25": 197,
+          "excised_pct": 75.1,
+          "cleanly_blanked_pct": 74.6,
+          "max_z_before_dbz": 58.0,
+          "max_z_after_excision_dbz": 58.0
+        },
+        "WF4_Spearville_ENE": {
+          "gates_z_ge_25": 522,
+          "excised_pct": 87.0,
+          "cleanly_blanked_pct": 82.6,
+          "max_z_before_dbz": 62.0,
+          "max_z_after_excision_dbz": 60.0
+        },
+        "WF5_Bucklin_SE_Embedded": {
+          "gates_z_ge_25": 145,
+          "excised_pct": 37.9,
+          "cleanly_blanked_pct": 17.9,
+          "max_z_before_dbz": 63.0,
+          "max_z_after_excision_dbz": 63.0
+        }
+      },
+      "supercell_preservation": {
+        "total_core_gates_z_ge_45": 23151,
+        "core_false_carveout_pct": 21.9,
+        "low_rho_hail_tds_gates": 5071,
+        "low_rho_hail_tds_false_carveout_pct": 100.0,
+        "by_cell": {
+          "Central_Tornadic_Supercell": {
+            "core_gates_z_ge_45": 16857,
+            "core_false_carveout_pct": 26.9,
+            "low_rho_hail_tds_gates": 4532,
+            "low_rho_hail_tds_false_carveout_pct": 100.0,
+            "inpainted_core_bias_db": -0.16
+          },
+          "Northern_71dBZ_Supercell": {
+            "core_gates_z_ge_45": 4737,
+            "core_false_carveout_pct": 9.4,
+            "low_rho_hail_tds_gates": 443,
+            "low_rho_hail_tds_false_carveout_pct": 100.0,
+            "inpainted_core_bias_db": 0.08
+          },
+          "Southwestern_Supercell": {
+            "core_gates_z_ge_45": 1557,
+            "core_false_carveout_pct": 6.2,
+            "low_rho_hail_tds_gates": 96,
+            "low_rho_hail_tds_false_carveout_pct": 100.0,
+            "inpainted_core_bias_db": 1.75
+          }
+        }
+      },
+      "clear_air_bio_clutter": {
+        "gates": 80766,
+        "excised_pct": 100.0
+      }
+    },
+    "fuzzy_cmd_t45": {
+      "method": "fuzzy_cmd_t45",
+      "threshold": 0.45,
+      "wind_farms_overall": {
+        "total_gates_z_ge_25": 1562,
+        "excised_recall_pct": 92.1,
+        "cleanly_blanked_pct": 90.7
+      },
+      "wind_farms_by_site": {
+        "WF1_Cimarron_East_WNW": {
+          "gates_z_ge_25": 434,
+          "excised_pct": 93.8,
+          "cleanly_blanked_pct": 93.8,
+          "max_z_before_dbz": 67.5,
+          "max_z_after_excision_dbz": 67.5
+        },
+        "WF2_Cimarron_West_WNW": {
+          "gates_z_ge_25": 264,
+          "excised_pct": 92.4,
+          "cleanly_blanked_pct": 92.4,
+          "max_z_before_dbz": 61.0,
+          "max_z_after_excision_dbz": 57.0
+        },
+        "WF3_Ensign_WSW": {
+          "gates_z_ge_25": 197,
+          "excised_pct": 87.3,
+          "cleanly_blanked_pct": 87.3,
+          "max_z_before_dbz": 58.0,
+          "max_z_after_excision_dbz": 31.5
+        },
+        "WF4_Spearville_ENE": {
+          "gates_z_ge_25": 522,
+          "excised_pct": 96.6,
+          "cleanly_blanked_pct": 93.3,
+          "max_z_before_dbz": 62.0,
+          "max_z_after_excision_dbz": 56.5
+        },
+        "WF5_Bucklin_SE_Embedded": {
+          "gates_z_ge_25": 145,
+          "excised_pct": 76.6,
+          "cleanly_blanked_pct": 73.1,
+          "max_z_before_dbz": 63.0,
+          "max_z_after_excision_dbz": 55.0
+        }
+      },
+      "supercell_preservation": {
+        "total_core_gates_z_ge_45": 23151,
+        "core_false_carveout_pct": 7.2,
+        "low_rho_hail_tds_gates": 5071,
+        "low_rho_hail_tds_false_carveout_pct": 29.9,
+        "by_cell": {
+          "Central_Tornadic_Supercell": {
+            "core_gates_z_ge_45": 16857,
+            "core_false_carveout_pct": 9.7,
+            "low_rho_hail_tds_gates": 4532,
+            "low_rho_hail_tds_false_carveout_pct": 33.0,
+            "inpainted_core_bias_db": -1.52
+          },
+          "Northern_71dBZ_Supercell": {
+            "core_gates_z_ge_45": 4737,
+            "core_false_carveout_pct": 0.4,
+            "low_rho_hail_tds_gates": 443,
+            "low_rho_hail_tds_false_carveout_pct": 4.3,
+            "inpainted_core_bias_db": -1.78
+          },
+          "Southwestern_Supercell": {
+            "core_gates_z_ge_45": 1557,
+            "core_false_carveout_pct": 0.0,
+            "low_rho_hail_tds_gates": 96,
+            "low_rho_hail_tds_false_carveout_pct": 0.0,
+            "inpainted_core_bias_db": 0.0
+          }
+        }
+      },
+      "clear_air_bio_clutter": {
+        "gates": 80766,
+        "excised_pct": 71.7
+      }
+    },
+    "polar_clutter_unet_t50": {
+      "method": "polar_clutter_unet_t50",
+      "threshold": 0.5,
+      "wind_farms_overall": {
+        "total_gates_z_ge_25": 1562,
+        "excised_recall_pct": 98.5,
+        "cleanly_blanked_pct": 89.8
+      },
+      "wind_farms_by_site": {
+        "WF1_Cimarron_East_WNW": {
+          "gates_z_ge_25": 434,
+          "excised_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 67.5,
+          "max_z_after_excision_dbz": null
+        },
+        "WF2_Cimarron_West_WNW": {
+          "gates_z_ge_25": 264,
+          "excised_pct": 100.0,
+          "cleanly_blanked_pct": 100.0,
+          "max_z_before_dbz": 61.0,
+          "max_z_after_excision_dbz": null
+        },
+        "WF3_Ensign_WSW": {
+          "gates_z_ge_25": 197,
+          "excised_pct": 90.9,
+          "cleanly_blanked_pct": 90.9,
+          "max_z_before_dbz": 58.0,
+          "max_z_after_excision_dbz": 29.5
+        },
+        "WF4_Spearville_ENE": {
+          "gates_z_ge_25": 522,
+          "excised_pct": 98.9,
+          "cleanly_blanked_pct": 82.2,
+          "max_z_before_dbz": 62.0,
+          "max_z_after_excision_dbz": 35.0
+        },
+        "WF5_Bucklin_SE_Embedded": {
+          "gates_z_ge_25": 145,
+          "excised_pct": 100.0,
+          "cleanly_blanked_pct": 66.9,
+          "max_z_before_dbz": 63.0,
+          "max_z_after_excision_dbz": null
+        }
+      },
+      "supercell_preservation": {
+        "total_core_gates_z_ge_45": 23151,
+        "core_false_carveout_pct": 0.2,
+        "low_rho_hail_tds_gates": 5071,
+        "low_rho_hail_tds_false_carveout_pct": 0.3,
+        "by_cell": {
+          "Central_Tornadic_Supercell": {
+            "core_gates_z_ge_45": 16857,
+            "core_false_carveout_pct": 0.2,
+            "low_rho_hail_tds_gates": 4532,
+            "low_rho_hail_tds_false_carveout_pct": 0.4,
+            "inpainted_core_bias_db": -17.24
+          },
+          "Northern_71dBZ_Supercell": {
+            "core_gates_z_ge_45": 4737,
+            "core_false_carveout_pct": 0.0,
+            "low_rho_hail_tds_gates": 443,
+            "low_rho_hail_tds_false_carveout_pct": 0.0,
+            "inpainted_core_bias_db": 0.0
+          },
+          "Southwestern_Supercell": {
+            "core_gates_z_ge_45": 1557,
+            "core_false_carveout_pct": 0.0,
+            "low_rho_hail_tds_gates": 96,
+            "low_rho_hail_tds_false_carveout_pct": 0.0,
+            "inpainted_core_bias_db": 0.0
+          }
+        }
+      },
+      "clear_air_bio_clutter": {
+        "gates": 80766,
+        "excised_pct": 40.9
+      }
+    },
+    "fuzzy_pareto_sweep": [
+      {
+        "threshold": 0.35,
+        "wind_farm_recall_pct": 97.1,
+        "wind_farm_blanked_pct": 96.2,
+        "supercell_core_false_carveout_pct": 13.7,
+        "low_rho_hail_tds_false_carveout_pct": 49.3
+      },
+      {
+        "threshold": 0.4,
+        "wind_farm_recall_pct": 94.7,
+        "wind_farm_blanked_pct": 93.6,
+        "supercell_core_false_carveout_pct": 10.3,
+        "low_rho_hail_tds_false_carveout_pct": 39.5
+      },
+      {
+        "threshold": 0.45,
+        "wind_farm_recall_pct": 92.1,
+        "wind_farm_blanked_pct": 90.7,
+        "supercell_core_false_carveout_pct": 7.2,
+        "low_rho_hail_tds_false_carveout_pct": 29.9
+      },
+      {
+        "threshold": 0.5,
+        "wind_farm_recall_pct": 87.4,
+        "wind_farm_blanked_pct": 85.1,
+        "supercell_core_false_carveout_pct": 4.9,
+        "low_rho_hail_tds_false_carveout_pct": 21.0
+      },
+      {
+        "threshold": 0.55,
+        "wind_farm_recall_pct": 82.4,
+        "wind_farm_blanked_pct": 79.6,
+        "supercell_core_false_carveout_pct": 3.2,
+        "low_rho_hail_tds_false_carveout_pct": 14.2
+      },
+      {
+        "threshold": 0.6,
+        "wind_farm_recall_pct": 76.2,
+        "wind_farm_blanked_pct": 72.7,
+        "supercell_core_false_carveout_pct": 2.0,
+        "low_rho_hail_tds_false_carveout_pct": 8.6
+      },
+      {
+        "threshold": 0.65,
+        "wind_farm_recall_pct": 67.2,
+        "wind_farm_blanked_pct": 61.3,
+        "supercell_core_false_carveout_pct": 1.0,
+        "low_rho_hail_tds_false_carveout_pct": 4.3
+      }
+    ],
+    "polar_clutter_unet_pareto_sweep": [
+      {
+        "threshold": 0.02,
+        "wind_farm_recall_pct": 100.0,
+        "wind_farm_blanked_pct": 90.2,
+        "supercell_core_false_carveout_pct": 23.4,
+        "low_rho_hail_tds_false_carveout_pct": 41.1
+      },
+      {
+        "threshold": 0.05,
+        "wind_farm_recall_pct": 99.9,
+        "wind_farm_blanked_pct": 90.2,
+        "supercell_core_false_carveout_pct": 6.5,
+        "low_rho_hail_tds_false_carveout_pct": 12.8
+      },
+      {
+        "threshold": 0.1,
+        "wind_farm_recall_pct": 99.7,
+        "wind_farm_blanked_pct": 90.2,
+        "supercell_core_false_carveout_pct": 2.6,
+        "low_rho_hail_tds_false_carveout_pct": 5.2
+      },
+      {
+        "threshold": 0.25,
+        "wind_farm_recall_pct": 99.2,
+        "wind_farm_blanked_pct": 90.2,
+        "supercell_core_false_carveout_pct": 0.7,
+        "low_rho_hail_tds_false_carveout_pct": 1.3
+      },
+      {
+        "threshold": 0.35,
+        "wind_farm_recall_pct": 99.0,
+        "wind_farm_blanked_pct": 90.2,
+        "supercell_core_false_carveout_pct": 0.4,
+        "low_rho_hail_tds_false_carveout_pct": 0.9
+      },
+      {
+        "threshold": 0.5,
+        "wind_farm_recall_pct": 98.5,
+        "wind_farm_blanked_pct": 89.8,
+        "supercell_core_false_carveout_pct": 0.2,
+        "low_rho_hail_tds_false_carveout_pct": 0.3
+      },
+      {
+        "threshold": 0.65,
+        "wind_farm_recall_pct": 97.1,
+        "wind_farm_blanked_pct": 88.9,
+        "supercell_core_false_carveout_pct": 0.1,
+        "low_rho_hail_tds_false_carveout_pct": 0.1
+      },
+      {
+        "threshold": 0.8,
+        "wind_farm_recall_pct": 92.3,
+        "wind_farm_blanked_pct": 86.7,
+        "supercell_core_false_carveout_pct": 0.0,
+        "low_rho_hail_tds_false_carveout_pct": 0.0
+      }
+    ],
+    "polar_clutter_unet_by_threshold": {
+      "0.02": {
+        "method": "polar_clutter_unet_t02",
+        "threshold": 0.02,
+        "wind_farms_overall": {
+          "total_gates_z_ge_25": 1562,
+          "excised_recall_pct": 100.0,
+          "cleanly_blanked_pct": 90.2
+        },
+        "wind_farms_by_site": {
+          "WF1_Cimarron_East_WNW": {
+            "gates_z_ge_25": 434,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 67.5,
+            "max_z_after_excision_dbz": null
+          },
+          "WF2_Cimarron_West_WNW": {
+            "gates_z_ge_25": 264,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 61.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF3_Ensign_WSW": {
+            "gates_z_ge_25": 197,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 91.9,
+            "max_z_before_dbz": 58.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF4_Spearville_ENE": {
+            "gates_z_ge_25": 522,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 83.0,
+            "max_z_before_dbz": 62.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF5_Bucklin_SE_Embedded": {
+            "gates_z_ge_25": 145,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 66.9,
+            "max_z_before_dbz": 63.0,
+            "max_z_after_excision_dbz": null
+          }
+        },
+        "supercell_preservation": {
+          "total_core_gates_z_ge_45": 23151,
+          "core_false_carveout_pct": 23.4,
+          "low_rho_hail_tds_gates": 5071,
+          "low_rho_hail_tds_false_carveout_pct": 41.1,
+          "by_cell": {
+            "Central_Tornadic_Supercell": {
+              "core_gates_z_ge_45": 16857,
+              "core_false_carveout_pct": 28.9,
+              "low_rho_hail_tds_gates": 4532,
+              "low_rho_hail_tds_false_carveout_pct": 43.2,
+              "inpainted_core_bias_db": -0.39
+            },
+            "Northern_71dBZ_Supercell": {
+              "core_gates_z_ge_45": 4737,
+              "core_false_carveout_pct": 9.3,
+              "low_rho_hail_tds_gates": 443,
+              "low_rho_hail_tds_false_carveout_pct": 22.3,
+              "inpainted_core_bias_db": -0.23
+            },
+            "Southwestern_Supercell": {
+              "core_gates_z_ge_45": 1557,
+              "core_false_carveout_pct": 6.7,
+              "low_rho_hail_tds_gates": 96,
+              "low_rho_hail_tds_false_carveout_pct": 27.1,
+              "inpainted_core_bias_db": -0.43
+            }
+          }
+        },
+        "clear_air_bio_clutter": {
+          "gates": 80766,
+          "excised_pct": 98.5
+        }
+      },
+      "0.05": {
+        "method": "polar_clutter_unet_t05",
+        "threshold": 0.05,
+        "wind_farms_overall": {
+          "total_gates_z_ge_25": 1562,
+          "excised_recall_pct": 99.9,
+          "cleanly_blanked_pct": 90.2
+        },
+        "wind_farms_by_site": {
+          "WF1_Cimarron_East_WNW": {
+            "gates_z_ge_25": 434,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 67.5,
+            "max_z_after_excision_dbz": null
+          },
+          "WF2_Cimarron_West_WNW": {
+            "gates_z_ge_25": 264,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 61.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF3_Ensign_WSW": {
+            "gates_z_ge_25": 197,
+            "excised_pct": 99.0,
+            "cleanly_blanked_pct": 91.9,
+            "max_z_before_dbz": 58.0,
+            "max_z_after_excision_dbz": 25.5
+          },
+          "WF4_Spearville_ENE": {
+            "gates_z_ge_25": 522,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 83.0,
+            "max_z_before_dbz": 62.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF5_Bucklin_SE_Embedded": {
+            "gates_z_ge_25": 145,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 66.9,
+            "max_z_before_dbz": 63.0,
+            "max_z_after_excision_dbz": null
+          }
+        },
+        "supercell_preservation": {
+          "total_core_gates_z_ge_45": 23151,
+          "core_false_carveout_pct": 6.5,
+          "low_rho_hail_tds_gates": 5071,
+          "low_rho_hail_tds_false_carveout_pct": 12.8,
+          "by_cell": {
+            "Central_Tornadic_Supercell": {
+              "core_gates_z_ge_45": 16857,
+              "core_false_carveout_pct": 8.6,
+              "low_rho_hail_tds_gates": 4532,
+              "low_rho_hail_tds_false_carveout_pct": 13.9,
+              "inpainted_core_bias_db": -2.16
+            },
+            "Northern_71dBZ_Supercell": {
+              "core_gates_z_ge_45": 4737,
+              "core_false_carveout_pct": 0.9,
+              "low_rho_hail_tds_gates": 443,
+              "low_rho_hail_tds_false_carveout_pct": 2.5,
+              "inpainted_core_bias_db": -1.96
+            },
+            "Southwestern_Supercell": {
+              "core_gates_z_ge_45": 1557,
+              "core_false_carveout_pct": 1.2,
+              "low_rho_hail_tds_gates": 96,
+              "low_rho_hail_tds_false_carveout_pct": 6.2,
+              "inpainted_core_bias_db": -1.75
+            }
+          }
+        },
+        "clear_air_bio_clutter": {
+          "gates": 80766,
+          "excised_pct": 95.5
+        }
+      },
+      "0.10": {
+        "method": "polar_clutter_unet_t10",
+        "threshold": 0.1,
+        "wind_farms_overall": {
+          "total_gates_z_ge_25": 1562,
+          "excised_recall_pct": 99.7,
+          "cleanly_blanked_pct": 90.2
+        },
+        "wind_farms_by_site": {
+          "WF1_Cimarron_East_WNW": {
+            "gates_z_ge_25": 434,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 67.5,
+            "max_z_after_excision_dbz": null
+          },
+          "WF2_Cimarron_West_WNW": {
+            "gates_z_ge_25": 264,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 61.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF3_Ensign_WSW": {
+            "gates_z_ge_25": 197,
+            "excised_pct": 97.5,
+            "cleanly_blanked_pct": 91.9,
+            "max_z_before_dbz": 58.0,
+            "max_z_after_excision_dbz": 29.0
+          },
+          "WF4_Spearville_ENE": {
+            "gates_z_ge_25": 522,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 83.0,
+            "max_z_before_dbz": 62.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF5_Bucklin_SE_Embedded": {
+            "gates_z_ge_25": 145,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 66.9,
+            "max_z_before_dbz": 63.0,
+            "max_z_after_excision_dbz": null
+          }
+        },
+        "supercell_preservation": {
+          "total_core_gates_z_ge_45": 23151,
+          "core_false_carveout_pct": 2.6,
+          "low_rho_hail_tds_gates": 5071,
+          "low_rho_hail_tds_false_carveout_pct": 5.2,
+          "by_cell": {
+            "Central_Tornadic_Supercell": {
+              "core_gates_z_ge_45": 16857,
+              "core_false_carveout_pct": 3.5,
+              "low_rho_hail_tds_gates": 4532,
+              "low_rho_hail_tds_false_carveout_pct": 5.7,
+              "inpainted_core_bias_db": -4.4
+            },
+            "Northern_71dBZ_Supercell": {
+              "core_gates_z_ge_45": 4737,
+              "core_false_carveout_pct": 0.2,
+              "low_rho_hail_tds_gates": 443,
+              "low_rho_hail_tds_false_carveout_pct": 0.7,
+              "inpainted_core_bias_db": -5.25
+            },
+            "Southwestern_Supercell": {
+              "core_gates_z_ge_45": 1557,
+              "core_false_carveout_pct": 0.4,
+              "low_rho_hail_tds_gates": 96,
+              "low_rho_hail_tds_false_carveout_pct": 3.1,
+              "inpainted_core_bias_db": -4.21
+            }
+          }
+        },
+        "clear_air_bio_clutter": {
+          "gates": 80766,
+          "excised_pct": 91.6
+        }
+      },
+      "0.25": {
+        "method": "polar_clutter_unet_t25",
+        "threshold": 0.25,
+        "wind_farms_overall": {
+          "total_gates_z_ge_25": 1562,
+          "excised_recall_pct": 99.2,
+          "cleanly_blanked_pct": 90.2
+        },
+        "wind_farms_by_site": {
+          "WF1_Cimarron_East_WNW": {
+            "gates_z_ge_25": 434,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 67.5,
+            "max_z_after_excision_dbz": null
+          },
+          "WF2_Cimarron_West_WNW": {
+            "gates_z_ge_25": 264,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 61.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF3_Ensign_WSW": {
+            "gates_z_ge_25": 197,
+            "excised_pct": 93.9,
+            "cleanly_blanked_pct": 91.9,
+            "max_z_before_dbz": 58.0,
+            "max_z_after_excision_dbz": 29.0
+          },
+          "WF4_Spearville_ENE": {
+            "gates_z_ge_25": 522,
+            "excised_pct": 99.8,
+            "cleanly_blanked_pct": 83.0,
+            "max_z_before_dbz": 62.0,
+            "max_z_after_excision_dbz": 26.5
+          },
+          "WF5_Bucklin_SE_Embedded": {
+            "gates_z_ge_25": 145,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 66.9,
+            "max_z_before_dbz": 63.0,
+            "max_z_after_excision_dbz": null
+          }
+        },
+        "supercell_preservation": {
+          "total_core_gates_z_ge_45": 23151,
+          "core_false_carveout_pct": 0.7,
+          "low_rho_hail_tds_gates": 5071,
+          "low_rho_hail_tds_false_carveout_pct": 1.3,
+          "by_cell": {
+            "Central_Tornadic_Supercell": {
+              "core_gates_z_ge_45": 16857,
+              "core_false_carveout_pct": 0.9,
+              "low_rho_hail_tds_gates": 4532,
+              "low_rho_hail_tds_false_carveout_pct": 1.5,
+              "inpainted_core_bias_db": -9.63
+            },
+            "Northern_71dBZ_Supercell": {
+              "core_gates_z_ge_45": 4737,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 443,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            },
+            "Southwestern_Supercell": {
+              "core_gates_z_ge_45": 1557,
+              "core_false_carveout_pct": 0.1,
+              "low_rho_hail_tds_gates": 96,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": -9.0
+            }
+          }
+        },
+        "clear_air_bio_clutter": {
+          "gates": 80766,
+          "excised_pct": 78.6
+        }
+      },
+      "0.35": {
+        "method": "polar_clutter_unet_t35",
+        "threshold": 0.35,
+        "wind_farms_overall": {
+          "total_gates_z_ge_25": 1562,
+          "excised_recall_pct": 99.0,
+          "cleanly_blanked_pct": 90.2
+        },
+        "wind_farms_by_site": {
+          "WF1_Cimarron_East_WNW": {
+            "gates_z_ge_25": 434,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 67.5,
+            "max_z_after_excision_dbz": null
+          },
+          "WF2_Cimarron_West_WNW": {
+            "gates_z_ge_25": 264,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 61.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF3_Ensign_WSW": {
+            "gates_z_ge_25": 197,
+            "excised_pct": 92.9,
+            "cleanly_blanked_pct": 91.9,
+            "max_z_before_dbz": 58.0,
+            "max_z_after_excision_dbz": 29.0
+          },
+          "WF4_Spearville_ENE": {
+            "gates_z_ge_25": 522,
+            "excised_pct": 99.8,
+            "cleanly_blanked_pct": 83.0,
+            "max_z_before_dbz": 62.0,
+            "max_z_after_excision_dbz": 26.5
+          },
+          "WF5_Bucklin_SE_Embedded": {
+            "gates_z_ge_25": 145,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 66.9,
+            "max_z_before_dbz": 63.0,
+            "max_z_after_excision_dbz": null
+          }
+        },
+        "supercell_preservation": {
+          "total_core_gates_z_ge_45": 23151,
+          "core_false_carveout_pct": 0.4,
+          "low_rho_hail_tds_gates": 5071,
+          "low_rho_hail_tds_false_carveout_pct": 0.9,
+          "by_cell": {
+            "Central_Tornadic_Supercell": {
+              "core_gates_z_ge_45": 16857,
+              "core_false_carveout_pct": 0.6,
+              "low_rho_hail_tds_gates": 4532,
+              "low_rho_hail_tds_false_carveout_pct": 1.0,
+              "inpainted_core_bias_db": -12.05
+            },
+            "Northern_71dBZ_Supercell": {
+              "core_gates_z_ge_45": 4737,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 443,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            },
+            "Southwestern_Supercell": {
+              "core_gates_z_ge_45": 1557,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 96,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            }
+          }
+        },
+        "clear_air_bio_clutter": {
+          "gates": 80766,
+          "excised_pct": 65.7
+        }
+      },
+      "0.50": {
+        "method": "polar_clutter_unet_t50",
+        "threshold": 0.5,
+        "wind_farms_overall": {
+          "total_gates_z_ge_25": 1562,
+          "excised_recall_pct": 98.5,
+          "cleanly_blanked_pct": 89.8
+        },
+        "wind_farms_by_site": {
+          "WF1_Cimarron_East_WNW": {
+            "gates_z_ge_25": 434,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 67.5,
+            "max_z_after_excision_dbz": null
+          },
+          "WF2_Cimarron_West_WNW": {
+            "gates_z_ge_25": 264,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 61.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF3_Ensign_WSW": {
+            "gates_z_ge_25": 197,
+            "excised_pct": 90.9,
+            "cleanly_blanked_pct": 90.9,
+            "max_z_before_dbz": 58.0,
+            "max_z_after_excision_dbz": 29.5
+          },
+          "WF4_Spearville_ENE": {
+            "gates_z_ge_25": 522,
+            "excised_pct": 98.9,
+            "cleanly_blanked_pct": 82.2,
+            "max_z_before_dbz": 62.0,
+            "max_z_after_excision_dbz": 35.0
+          },
+          "WF5_Bucklin_SE_Embedded": {
+            "gates_z_ge_25": 145,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 66.9,
+            "max_z_before_dbz": 63.0,
+            "max_z_after_excision_dbz": null
+          }
+        },
+        "supercell_preservation": {
+          "total_core_gates_z_ge_45": 23151,
+          "core_false_carveout_pct": 0.2,
+          "low_rho_hail_tds_gates": 5071,
+          "low_rho_hail_tds_false_carveout_pct": 0.3,
+          "by_cell": {
+            "Central_Tornadic_Supercell": {
+              "core_gates_z_ge_45": 16857,
+              "core_false_carveout_pct": 0.2,
+              "low_rho_hail_tds_gates": 4532,
+              "low_rho_hail_tds_false_carveout_pct": 0.4,
+              "inpainted_core_bias_db": -17.24
+            },
+            "Northern_71dBZ_Supercell": {
+              "core_gates_z_ge_45": 4737,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 443,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            },
+            "Southwestern_Supercell": {
+              "core_gates_z_ge_45": 1557,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 96,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            }
+          }
+        },
+        "clear_air_bio_clutter": {
+          "gates": 80766,
+          "excised_pct": 40.9
+        }
+      },
+      "0.65": {
+        "method": "polar_clutter_unet_t65",
+        "threshold": 0.65,
+        "wind_farms_overall": {
+          "total_gates_z_ge_25": 1562,
+          "excised_recall_pct": 97.1,
+          "cleanly_blanked_pct": 88.9
+        },
+        "wind_farms_by_site": {
+          "WF1_Cimarron_East_WNW": {
+            "gates_z_ge_25": 434,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 67.5,
+            "max_z_after_excision_dbz": null
+          },
+          "WF2_Cimarron_West_WNW": {
+            "gates_z_ge_25": 264,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 61.0,
+            "max_z_after_excision_dbz": null
+          },
+          "WF3_Ensign_WSW": {
+            "gates_z_ge_25": 197,
+            "excised_pct": 88.3,
+            "cleanly_blanked_pct": 88.3,
+            "max_z_before_dbz": 58.0,
+            "max_z_after_excision_dbz": 29.5
+          },
+          "WF4_Spearville_ENE": {
+            "gates_z_ge_25": 522,
+            "excised_pct": 95.8,
+            "cleanly_blanked_pct": 80.5,
+            "max_z_before_dbz": 62.0,
+            "max_z_after_excision_dbz": 43.5
+          },
+          "WF5_Bucklin_SE_Embedded": {
+            "gates_z_ge_25": 145,
+            "excised_pct": 99.3,
+            "cleanly_blanked_pct": 66.2,
+            "max_z_before_dbz": 63.0,
+            "max_z_after_excision_dbz": 31.0
+          }
+        },
+        "supercell_preservation": {
+          "total_core_gates_z_ge_45": 23151,
+          "core_false_carveout_pct": 0.1,
+          "low_rho_hail_tds_gates": 5071,
+          "low_rho_hail_tds_false_carveout_pct": 0.1,
+          "by_cell": {
+            "Central_Tornadic_Supercell": {
+              "core_gates_z_ge_45": 16857,
+              "core_false_carveout_pct": 0.1,
+              "low_rho_hail_tds_gates": 4532,
+              "low_rho_hail_tds_false_carveout_pct": 0.1,
+              "inpainted_core_bias_db": -23.76
+            },
+            "Northern_71dBZ_Supercell": {
+              "core_gates_z_ge_45": 4737,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 443,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            },
+            "Southwestern_Supercell": {
+              "core_gates_z_ge_45": 1557,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 96,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            }
+          }
+        },
+        "clear_air_bio_clutter": {
+          "gates": 80766,
+          "excised_pct": 13.2
+        }
+      },
+      "0.80": {
+        "method": "polar_clutter_unet_t80",
+        "threshold": 0.8,
+        "wind_farms_overall": {
+          "total_gates_z_ge_25": 1562,
+          "excised_recall_pct": 92.3,
+          "cleanly_blanked_pct": 86.7
+        },
+        "wind_farms_by_site": {
+          "WF1_Cimarron_East_WNW": {
+            "gates_z_ge_25": 434,
+            "excised_pct": 100.0,
+            "cleanly_blanked_pct": 100.0,
+            "max_z_before_dbz": 67.5,
+            "max_z_after_excision_dbz": null
+          },
+          "WF2_Cimarron_West_WNW": {
+            "gates_z_ge_25": 264,
+            "excised_pct": 99.2,
+            "cleanly_blanked_pct": 99.2,
+            "max_z_before_dbz": 61.0,
+            "max_z_after_excision_dbz": 32.0
+          },
+          "WF3_Ensign_WSW": {
+            "gates_z_ge_25": 197,
+            "excised_pct": 83.8,
+            "cleanly_blanked_pct": 83.8,
+            "max_z_before_dbz": 58.0,
+            "max_z_after_excision_dbz": 34.0
+          },
+          "WF4_Spearville_ENE": {
+            "gates_z_ge_25": 522,
+            "excised_pct": 84.3,
+            "cleanly_blanked_pct": 76.1,
+            "max_z_before_dbz": 62.0,
+            "max_z_after_excision_dbz": 56.5
+          },
+          "WF5_Bucklin_SE_Embedded": {
+            "gates_z_ge_25": 145,
+            "excised_pct": 96.6,
+            "cleanly_blanked_pct": 66.2,
+            "max_z_before_dbz": 63.0,
+            "max_z_after_excision_dbz": 53.0
+          }
+        },
+        "supercell_preservation": {
+          "total_core_gates_z_ge_45": 23151,
+          "core_false_carveout_pct": 0.0,
+          "low_rho_hail_tds_gates": 5071,
+          "low_rho_hail_tds_false_carveout_pct": 0.0,
+          "by_cell": {
+            "Central_Tornadic_Supercell": {
+              "core_gates_z_ge_45": 16857,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 4532,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            },
+            "Northern_71dBZ_Supercell": {
+              "core_gates_z_ge_45": 4737,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 443,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            },
+            "Southwestern_Supercell": {
+              "core_gates_z_ge_45": 1557,
+              "core_false_carveout_pct": 0.0,
+              "low_rho_hail_tds_gates": 96,
+              "low_rho_hail_tds_false_carveout_pct": 0.0,
+              "inpainted_core_bias_db": 0.0
+            }
+          }
+        },
+        "clear_air_bio_clutter": {
+          "gates": 80766,
+          "excised_pct": 3.1
+        }
+      }
+    }
+  },
+  "kfws_real_generic": {
+    "method": "polar_clutter_unet_t50",
+    "total_valid_gates_in_domain": 268304,
+    "total_excised_pct": 34.7,
+    "nonmet_low_rho_excised_pct": 73.7,
+    "severe_z45_false_carveout_pct": 0.0,
+    "severe_low_rho_false_carveout_pct": 7.5
+  },
+  "heldout_synthetic_inpainting": {
+    "kfws_synth": {
+      "threshold": 0.5,
+      "clutter_recall_pct": 87.4,
+      "clutter_precision_pct": 3.9,
+      "clutter_f1_pct": 7.4,
+      "embedded_clutter_recall_pct": 22.8,
+      "storm_tds_false_carveout_pct": 5.66,
+      "embedded_inpaint_neural_rmse_db": 3.48,
+      "embedded_inpaint_neural_mae_db": 2.61,
+      "embedded_inpaint_gaussian_rmse_db": 3.5,
+      "embedded_inpaint_gaussian_mae_db": 2.58
+    },
+    "kddc_synth": {
+      "threshold": 0.5,
+      "clutter_recall_pct": 93.8,
+      "clutter_precision_pct": 9.7,
+      "clutter_f1_pct": 17.6,
+      "embedded_clutter_recall_pct": 83.9,
+      "storm_tds_false_carveout_pct": 3.48,
+      "embedded_inpaint_neural_rmse_db": 3.87,
+      "embedded_inpaint_neural_mae_db": 3.0,
+      "embedded_inpaint_gaussian_rmse_db": 2.87,
+      "embedded_inpaint_gaussian_mae_db": 2.26
+    }
+  },
+  "latency_benchmark": {
+    "sweep_shape": [
+      1,
+      10,
+      720,
+      512
+    ],
+    "device_name": "NVIDIA GeForce RTX 5070 Laptop GPU",
+    "complexity": {
+      "params": 3773947,
+      "params_millions": 3.774,
+      "weights_fp32_mb": 15.1,
+      "weights_fp16_mb": 7.55,
+      "weights_int8_mb": 3.77,
+      "gmacs_per_sweep": 105.57,
+      "gflops_per_sweep": 211.13
+    },
+    "timings_ms": {
+      "cuda_fp32_ms": 67.54,
+      "cuda_fp32_vram_mb": 709.8,
+      "cuda_fp16_ms": 56.93,
+      "cuda_fp16_vram_mb": 608.0,
+      "cuda_bf16_ms": 56.49,
+      "cpu_fp32_ms": 1594.7,
+      "onnx_cpu_fp32_ms": 572.2,
+      "onnx_cpu_int8_ms": 623.0
+    },
+    "onnx_fp32_path": "/home/gheorghe/.gemini/antigravity/scratch/weather-radar-dsp/out/day4/checkpoints/onnx/clutter_unet_fp32.onnx",
+    "onnx_fp32_mb": 15.41,
+    "onnx_int8_path": "/home/gheorghe/.gemini/antigravity/scratch/weather-radar-dsp/out/day4/checkpoints/onnx/clutter_unet_int8.onnx",
+    "onnx_int8_mb": 4.32
+  },
+  "outputs": [
+    "out/day4/kddc_clutter_ai_showdown.png",
+    "out/day4/kddc_clutter_pareto_breakthrough.png"
+  ]
+}

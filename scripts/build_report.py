@@ -1,7 +1,12 @@
-"""Build the running Observatory Light HTML project report (`out/report.html`)
-for `weather-radar-dsp` covering Days 1, 2, and 3 with interactive Plotly figures,
-real geographic Carto map overlays, USGS wind-turbine & NOAA SPC ground-truth
-verification, and Day 4+ Week 3 AI+Physics targets.
+"""Build the running Observatory Light HTML project report (`out/report.html` &
+`docs/index.html`) for `weather-radar-dsp` covering Days 1–4:
+- Day 1: Real NEXRAD maps + USGS wind-turbine & NOAA SPC ground-truth validation
+- Day 2: Classical DSP baselines (Hitschfeld–Bordan, ZPHI, Fuzzy-Logic CMD)
+- Day 3: Leak-free 11-volume multi-storm dataset & physics forward simulation
+- Day 4: Physics-constrained AI+Physics models (`PolarAttenuationUNet`,
+  `PolarClutterUNet`), Real-Hardware Furuno X-Band sim-to-real transfer,
+  Ku-Band (13.6 GHz) stress test, edge-latency benchmarks, and auto-detection
+  for `out/day4_v2/attenuation_v2_metrics.json`.
 """
 
 from __future__ import annotations
@@ -10,8 +15,18 @@ import base64
 from io import BytesIO
 import json
 import math
+import os
 from pathlib import Path
 import sys
+import time
+from typing import Any
+
+# Strictly prevent GPU interference with any concurrent training runs
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+os.environ.setdefault("MKL_NUM_THREADS", "2")
+
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -290,11 +305,18 @@ def _quant_usgs_kddc_match(sweep: DualPolSweep, turbines: list[dict]) -> list[di
 # =============================================================================
 
 
-def _fig_to_b64(fig: plt.Figure, dpi: int = 190) -> str:
-    buf = BytesIO()
-    fig.savefig(buf, format="png", dpi=dpi, facecolor="#FFFFFF", bbox_inches="tight", pad_inches=0.12)
+def _fig_to_b64(fig: plt.Figure, dpi: int = 180, quality: int = 86) -> str:
+    buf_png = BytesIO()
+    fig.savefig(buf_png, format="png", dpi=dpi, facecolor="#FFFFFF", bbox_inches="tight", pad_inches=0.12)
     plt.close(fig)
-    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    buf_png.seek(0)
+    try:
+        img = Image.open(buf_png).convert("RGB")
+        buf_out = BytesIO()
+        img.save(buf_out, format="WEBP", quality=quality, method=6)
+        return "data:image/webp;base64," + base64.b64encode(buf_out.getvalue()).decode("ascii")
+    except Exception:
+        return "data:image/png;base64," + base64.b64encode(buf_png.getvalue()).decode("ascii")
 
 
 def _make_overview_real_vs_modeled_b64(
@@ -485,6 +507,735 @@ def _make_overview_validation_b64(
 
     fig.tight_layout(w_pad=1.6)
     return _fig_to_b64(fig)
+
+
+# =============================================================================
+# Day 4 Helpers: Compact WebP Encoding, Day 4 & v2 Auto-Detection, Edge Timing
+# =============================================================================
+
+
+def _encode_png_file_webp_b64(
+    png_path: Path,
+    max_width: int = 1400,
+    quality: int = 82,
+) -> str | None:
+    """Load a high-res PNG figure, resize if wider than `max_width`, and encode as
+    a compact WebP (falling back to PNG) data URI for crisp lightbox inspection."""
+    if not png_path.exists():
+        return None
+    img = Image.open(png_path).convert("RGB")
+    w, h = img.size
+    if w > max_width:
+        new_h = int(round(h * max_width / w))
+        img = img.resize((max_width, new_h), Image.Resampling.LANCZOS)
+    buf = BytesIO()
+    try:
+        img.save(buf, format="WEBP", quality=quality, method=6)
+        mime = "image/webp"
+    except Exception:
+        buf = BytesIO()
+        img.save(buf, format="PNG", optimize=True)
+        mime = "image/png"
+    return f"data:{mime};base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _safe_get(d: Any, *keys: str, default: Any = None) -> Any:
+    cur = d
+    for k in keys:
+        if not isinstance(cur, dict):
+            return default
+        cur = cur.get(k)
+    return default if cur is None else cur
+
+
+def _finite_or_none(val: Any, dec: int | None = None) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return round(f, dec) if dec is not None else f
+
+
+def _extract_v2_sweep_rows(
+    v2_metrics: dict[str, Any],
+    att_v1: dict[str, Any] | None,
+    real_xband: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Normalize v2 dual-band (X+Ku) evaluation sweeps into a clean v1-vs-v2 table."""
+    # Gather v1 reference lookups keyed by (site_upper, band_slug) -> dict
+    v1_ref: dict[tuple[str, str], dict[str, Any]] = {}
+    zphi_ref: dict[tuple[str, str], dict[str, Any]] = {}
+
+    if isinstance(att_v1, dict):
+        for split_name in ("test", "val"):
+            for vol_id, vdata in (_safe_get(att_v1, "eval_sweeps", split_name, default={}) or {}).items():
+                site = str(vdata.get("site") or vol_id.split("_")[0]).upper()
+                if isinstance(vdata.get("polar_attenuation_unet"), dict):
+                    v1_ref[(site, "x")] = vdata["polar_attenuation_unet"]
+                if isinstance(vdata.get("zphi_baseline"), dict):
+                    zphi_ref[(site, "x")] = vdata["zphi_baseline"]
+
+    if isinstance(real_xband, dict):
+        ku_vols = _safe_get(real_xband, "kuband_13p6ghz_benchmark", "volumes", default={}) or {}
+        for vol_id, vdata in ku_vols.items():
+            site = str(vdata.get("site") or vol_id.split("_")[0]).upper()
+            if isinstance(vdata.get("zeroshot_xband_polar_unet_on_kuband"), dict):
+                v1_ref[(site, "ku")] = vdata["zeroshot_xband_polar_unet_on_kuband"]
+            if isinstance(vdata.get("classical_kuband_zphi"), dict):
+                zphi_ref[(site, "ku")] = vdata["classical_kuband_zphi"]
+
+    v2_model_keys = (
+        "polar_attenuation_unet_v2",
+        "v2_polar_attenuation_unet",
+        "multiband_v2_polar_unet",
+        "model_v2",
+        "ai_v2",
+        "v2",
+        "polar_attenuation_unet",
+    )
+
+    def _infer_band(label: str, block: dict[str, Any]) -> str:
+        low = label.lower()
+        b_field = str(block.get("band") or block.get("band_name") or "").lower()
+        if "ku" in b_field or "ku" in low or "13.6" in low:
+            return "ku"
+        return "x"
+
+    def _infer_site(label: str, block: dict[str, Any]) -> str:
+        if block.get("site"):
+            return str(block["site"]).upper()
+        for cand in ("KFWS", "KDDC", "KLSX", "KLBB"):
+            if cand.lower() in label.lower():
+                return cand
+        return label.split("_")[0].upper()
+
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def _push_row(
+        split_label: str,
+        site: str,
+        band_slug: str,
+        v2_scores: dict[str, Any],
+        zphi_scores: dict[str, Any] | None = None,
+    ) -> None:
+        key = (split_label, site, band_slug)
+        if key in seen:
+            return
+        seen.add(key)
+        z_ref = zphi_scores if isinstance(zphi_scores, dict) else zphi_ref.get((site, band_slug))
+        v1_sc = v1_ref.get((site, band_slug))
+        band_disp = "Ku-Band (13.6 GHz)" if band_slug == "ku" else "X-Band (9.4 GHz)"
+        rows.append(
+            {
+                "split": split_label,
+                "site": site,
+                "band": band_slug,
+                "band_label": band_disp,
+                "label": f"{site} · {'Ku' if band_slug == 'ku' else 'X'}-Band ({split_label})",
+                "extinguished_pct": _finite_or_none(
+                    _safe_get(v2_scores, "severe_blindzone_recovery", "extinguished_pct")
+                    or _safe_get(z_ref, "severe_blindzone_recovery", "extinguished_pct"),
+                    1,
+                ),
+                "zphi_surv_rmse_db": _finite_or_none(_safe_get(z_ref, "surviving_severe_z40", "rmse_db"), 2),
+                "v1_surv_rmse_db": _finite_or_none(_safe_get(v1_sc, "surviving_severe_z40", "rmse_db"), 2),
+                "v2_surv_rmse_db": _finite_or_none(_safe_get(v2_scores, "surviving_severe_z40", "rmse_db"), 2),
+                "v1_ext_rec_pct": _finite_or_none(
+                    _safe_get(v1_sc, "severe_blindzone_recovery", "extinguished_recovered_ge_40dbz_pct"), 1
+                ),
+                "v2_ext_rec_pct": _finite_or_none(
+                    _safe_get(v2_scores, "severe_blindzone_recovery", "extinguished_recovered_ge_40dbz_pct"), 1
+                ),
+                "zphi_all_rec_pct": _finite_or_none(
+                    _safe_get(z_ref, "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"), 1
+                ),
+                "v1_all_rec_pct": _finite_or_none(
+                    _safe_get(v1_sc, "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"), 1
+                ),
+                "v2_all_rec_pct": _finite_or_none(
+                    _safe_get(v2_scores, "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"), 1
+                ),
+                "v2_ext_within5_pct": _finite_or_none(
+                    _safe_get(v2_scores, "severe_blindzone_recovery", "extinguished_within_5db_pct"), 1
+                ),
+                "v2_clear_fa40_pct": _finite_or_none(
+                    _safe_get(v2_scores, "physics_checks", "clear_air_false_alarm_z40_pct"), 3
+                ),
+                "v2_mds_compliant_pct": _finite_or_none(
+                    _safe_get(v2_scores, "physics_checks", "mds_inequality_compliant_pct"), 1
+                ),
+            }
+        )
+
+    def _scan_container(node: Any, split_hint: str = "test", band_hint: str | None = None, site_hint: str | None = None) -> None:
+        if not isinstance(node, dict):
+            return
+        # Direct leaf containing v2 model scores
+        for mk in v2_model_keys:
+            cand = node.get(mk)
+            if isinstance(cand, dict) and ("severe_blindzone_recovery" in cand or "surviving_severe_z40" in cand):
+                site = site_hint or _infer_site(str(node.get("volume_id", "")), node)
+                band = band_hint or _infer_band(str(node.get("volume_id", "")), node)
+                _push_row(split_hint, site, band, cand, node.get("zphi_baseline"))
+                return
+        # Direct leaf IS already the score dict
+        if "severe_blindzone_recovery" in node and "surviving_severe_z40" in node and site_hint:
+            _push_row(split_hint, site_hint, band_hint or "x", node, None)
+            return
+        for k, v in node.items():
+            if not isinstance(v, dict):
+                continue
+            kl = k.lower()
+            next_split = "val" if kl == "val" else ("test" if kl == "test" else split_hint)
+            next_band = "ku" if ("ku" in kl or "13p6" in kl) else ("x" if ("xband" in kl or "x_band" in kl) else band_hint)
+            next_site = site_hint
+            for cand_s in ("KFWS", "KDDC", "KLSX", "KLBB"):
+                if cand_s.lower() in kl:
+                    next_site = cand_s
+                    break
+            _scan_container(v, next_split, next_band, next_site)
+
+    for top_key in ("eval_sweeps", "eval_results", "dual_band_eval", "test_sweeps", "xband", "kuband"):
+        if top_key in v2_metrics:
+            b_hint = "ku" if "ku" in top_key else ("x" if "xband" in top_key else None)
+            _scan_container(v2_metrics[top_key], split_hint="test", band_hint=b_hint)
+
+    # Sort cleanly: test before val, KFWS -> KDDC -> KLSX -> KLBB, X before Ku
+    site_order = {"KFWS": 0, "KDDC": 1, "KLSX": 2, "KLBB": 3}
+    rows.sort(
+        key=lambda r: (
+            0 if r["split"] == "test" else 1,
+            site_order.get(r["site"], 9),
+            0 if r["band"] == "x" else 1,
+        )
+    )
+    return rows
+
+
+def detect_day4_v2_artifacts(
+    v2_dir: Path,
+    att_v1: dict[str, Any] | None = None,
+    real_xband: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Gracefully detect `out/day4_v2/attenuation_v2_metrics.json` (read-only).
+
+    Returns `{"ready": False}` without failing when v2 training has not yet written
+    its final summary JSON, and returns normalized ablation rows, latency/ONNX INT8
+    metrics, and WebP-encoded figures once available.
+    """
+    metrics_path = v2_dir / "attenuation_v2_metrics.json"
+    if not metrics_path.exists():
+        return {"ready": False, "metrics_path": str(metrics_path)}
+
+    try:
+        raw = json.loads(metrics_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {"ready": False, "metrics_path": str(metrics_path)}
+
+    if not isinstance(raw, dict):
+        return {"ready": False, "metrics_path": str(metrics_path)}
+
+    sweep_rows = _extract_v2_sweep_rows(raw, att_v1=att_v1, real_xband=real_xband)
+
+    # Collect any PNG figures listed in `outputs` / `figures`, or present in `v2_dir`
+    fig_candidates: list[Path] = []
+    outputs_raw = raw.get("outputs")
+    if isinstance(outputs_raw, list):
+        for item in outputs_raw:
+            p = Path(item)
+            if not p.is_absolute():
+                p = ROOT / p
+            if p.suffix.lower() == ".png" and p.exists():
+                fig_candidates.append(p)
+    figs_dict = raw.get("figures")
+    if isinstance(figs_dict, dict):
+        for item in figs_dict.values():
+            p = Path(str(item))
+            if not p.is_absolute():
+                p = ROOT / p
+            if p.suffix.lower() == ".png" and p.exists() and p not in fig_candidates:
+                fig_candidates.append(p)
+    if not fig_candidates and v2_dir.exists():
+        fig_candidates = sorted(v2_dir.glob("*.png"))
+
+    _V2_FIG_TITLES = {
+        "kfws_xband_v2_showdown": "KFWS X-Band (9.4 GHz) v2 Showdown",
+        "kfws_kuband_v2_showdown": "KFWS Ku-Band (13.6 GHz) v2 Showdown",
+        "kddc_xband_v2_showdown": "KDDC X-Band (9.4 GHz) v2 Showdown",
+        "kddc_kuband_v2_showdown": "KDDC Ku-Band (13.6 GHz) v2 Showdown",
+        "v1_vs_v2_radial_and_ablation": "v1 vs. v2 Radial Profile & Cross-Band Ablation",
+    }
+    encoded_figs = []
+    for p in fig_candidates[:6]:
+        uri = _encode_png_file_webp_b64(p, max_width=1400, quality=82)
+        if uri:
+            label = _V2_FIG_TITLES.get(p.stem, p.stem.replace("_", " ").title())
+            encoded_figs.append({"filename": p.name, "title": label, "data_uri": uri})
+
+    furuno_v2 = (
+        _safe_get(raw, "real_hardware_furuno_xband", "furuno_v3_convective")
+        or _safe_get(raw, "furuno_xband", "furuno_v3_convective")
+        or raw.get("furuno_v3")
+    )
+
+    return {
+        "ready": True,
+        "metrics_path": str(metrics_path),
+        "train_summary": raw.get("train_summary"),
+        "sweep_rows": sweep_rows,
+        "latency_benchmark": raw.get("latency_benchmark"),
+        "furuno_v3": furuno_v2,
+        "notes": raw.get("notes") or raw.get("summary"),
+        "figures": encoded_figs,
+    }
+
+
+def _measure_classical_720x512_cpu_ms(proc_dir: Path) -> dict[str, float]:
+    """Measure classical ZPHI & Fuzzy-Logic CMD runtime on canonical (720, 512) sweeps (CPU)."""
+    kfws_std = load_standardized_sweep(proc_dir / "sweeps" / "test" / "kfws_bowecho_2024.npz")
+    kddc_std = load_standardized_sweep(proc_dir / "sweeps" / "test" / "kddc_supercell_2016.npz")
+
+    kfws_sim = simulate_xband_with_noisy_phidp(
+        kfws_std.reflectivity, kfws_std.zdr, kfws_std.range_km, rho_hv=kfws_std.rho_hv, band=X_BAND, seed=42
+    )
+    zphi_ms = []
+    for _ in range(3):
+        t0 = time.perf_counter()
+        _ = zphi_recovery(
+            kfws_sim.att_obs.z_obs_dbz,
+            kfws_sim.att_obs.zdr_obs_db,
+            kfws_sim.phi_dp_obs_deg,
+            kfws_std.range_km,
+            band=X_BAND,
+            rho_hv=kfws_std.rho_hv,
+        )
+        zphi_ms.append((time.perf_counter() - t0) * 1000.0)
+
+    cmd_ms = []
+    for _ in range(3):
+        t0 = time.perf_counter()
+        tex = extract_dualpol_textures(kddc_std)
+        _ = run_fuzzy_clutter_excision(
+            kddc_std, FuzzyClutterConfig(name="fuzzy_cmd_t45", score_threshold=0.45), textures=tex
+        )
+        cmd_ms.append((time.perf_counter() - t0) * 1000.0)
+
+    return {
+        "zphi_720x512_ms": round(float(np.median(zphi_ms)), 1),
+        "fuzzy_cmd_720x512_ms": round(float(np.median(cmd_ms)), 1),
+    }
+
+
+def build_day4_payload(
+    day4_dir: Path | None = None,
+    real_xband_dir: Path | None = None,
+    day4_v2_dir: Path | None = None,
+    classical_cpu_ms: dict[str, float] | None = None,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Load Day 4 AI+Physics metrics, Real Furuno X-Band & Ku-Band benchmarks,
+    edge-latency metrics, and optional v2 auto-detected metrics.
+
+    Returns `(day4_json_payload, day4_webp_images_map)`.
+    """
+    d4_dir = day4_dir if day4_dir is not None else (ROOT / "out" / "day4")
+    rx_dir = real_xband_dir if real_xband_dir is not None else (ROOT / "out" / "day4_real_xband")
+    v2_dir = day4_v2_dir if day4_v2_dir is not None else (ROOT / "out" / "day4_v2")
+
+    att_metrics = json.loads((d4_dir / "attenuation_metrics.json").read_text(encoding="utf-8"))
+    clt_metrics = json.loads((d4_dir / "clutter_metrics.json").read_text(encoding="utf-8"))
+    rx_metrics = json.loads((rx_dir / "real_xband_metrics.json").read_text(encoding="utf-8"))
+    v2_info = detect_day4_v2_artifacts(v2_dir, att_v1=att_metrics, real_xband=rx_metrics)
+
+    # 4A: Attenuation Showdown rows across KFWS, KDDC (test) and KLSX, KLBB (val)
+    att_sweep_order = [
+        ("test", "kfws_bowecho_2024", "KFWS Bow Echo", "Test"),
+        ("test", "kddc_supercell_2016", "KDDC Supercell", "Test"),
+        ("val", "klsx_quadstate_2021", "KLSX Quad-State", "Val"),
+        ("val", "klbb_matador_2023", "KLBB Matador", "Val"),
+    ]
+    att_sweeps = []
+    for split_k, vol_id, title, split_badge in att_sweep_order:
+        entry = _safe_get(att_metrics, "eval_sweeps", split_k, vol_id, default={})
+        zp = entry.get("zphi_baseline", {})
+        ai = entry.get("polar_attenuation_unet", {})
+        att_sweeps.append(
+            {
+                "volume_id": vol_id,
+                "site": entry.get("site", vol_id[:4].upper()),
+                "label": f"{entry.get('site', vol_id[:4].upper())} ({split_badge})",
+                "title": title,
+                "split": split_badge,
+                "extinguished_pct": _finite_or_none(_safe_get(zp, "severe_blindzone_recovery", "extinguished_pct"), 1),
+                "total_severe_gates": int(_safe_get(zp, "severe_blindzone_recovery", "total_severe_gates", default=0)),
+                "extinguished_severe_gates": int(
+                    _safe_get(zp, "severe_blindzone_recovery", "extinguished_severe_gates", default=0)
+                ),
+                "zphi_surv_rmse_db": _finite_or_none(_safe_get(zp, "surviving_severe_z40", "rmse_db"), 2),
+                "ai_surv_rmse_db": _finite_or_none(_safe_get(ai, "surviving_severe_z40", "rmse_db"), 2),
+                "ai_ext_rmse_db": _finite_or_none(_safe_get(ai, "extinguished_severe_z40", "rmse_db"), 2),
+                "zphi_ext_rec_pct": _finite_or_none(
+                    _safe_get(zp, "severe_blindzone_recovery", "extinguished_recovered_ge_40dbz_pct"), 1
+                ),
+                "ai_ext_rec_pct": _finite_or_none(
+                    _safe_get(ai, "severe_blindzone_recovery", "extinguished_recovered_ge_40dbz_pct"), 1
+                ),
+                "zphi_all_rec_pct": _finite_or_none(
+                    _safe_get(zp, "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"), 1
+                ),
+                "ai_all_rec_pct": _finite_or_none(
+                    _safe_get(ai, "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"), 1
+                ),
+                "zphi_within5_pct": _finite_or_none(
+                    _safe_get(zp, "severe_blindzone_recovery", "all_severe_within_5db_pct"), 1
+                ),
+                "ai_within5_pct": _finite_or_none(
+                    _safe_get(ai, "severe_blindzone_recovery", "all_severe_within_5db_pct"), 1
+                ),
+                "ai_ext_within5_pct": _finite_or_none(
+                    _safe_get(ai, "severe_blindzone_recovery", "extinguished_within_5db_pct"), 1
+                ),
+                "pia_monotonic": bool(_safe_get(ai, "physics_checks", "pia_monotonic_non_decreasing", default=True)),
+                "mds_compliant_pct": _finite_or_none(_safe_get(ai, "physics_checks", "mds_inequality_compliant_pct"), 1),
+                "clear_fa40_pct": _finite_or_none(_safe_get(ai, "physics_checks", "clear_air_false_alarm_z40_pct"), 3),
+                "clear_fa15_pct": _finite_or_none(_safe_get(ai, "physics_checks", "clear_air_false_alarm_z15_pct"), 2),
+            }
+        )
+
+    # 4B: KDDC Clutter Pareto Breakthrough & Per-Site Breakdown
+    kb = clt_metrics["kddc_real_benchmarks"]
+    naive_b = kb["naive_rhohv"]
+    cmd45_b = kb["fuzzy_cmd_t45"]
+    ai50_b = kb["polar_clutter_unet_t50"]
+    ai65_b = kb["polar_clutter_unet_by_threshold"]["0.65"]
+    ai80_b = kb["polar_clutter_unet_by_threshold"]["0.80"]
+
+    site_order_wf = [
+        ("WF1_Cimarron_East_WNW", "WF1 Cimarron East (WNW)"),
+        ("WF2_Cimarron_West_WNW", "WF2 Cimarron West (WNW)"),
+        ("WF3_Ensign_WSW", "WF3 Ensign (WSW)"),
+        ("WF4_Spearville_ENE", "WF4 Spearville (ENE)"),
+        ("WF5_Bucklin_SE_Embedded", "WF5 Bucklin SE (Embedded)"),
+    ]
+    clutter_site_rows = []
+    for sk, slabel in site_order_wf:
+        clutter_site_rows.append(
+            {
+                "site_key": sk,
+                "label": slabel,
+                "gates": int(cmd45_b["wind_farms_by_site"][sk]["gates_z_ge_25"]),
+                "naive_pct": _finite_or_none(naive_b["wind_farms_by_site"][sk]["excised_pct"], 1),
+                "cmd45_pct": _finite_or_none(cmd45_b["wind_farms_by_site"][sk]["excised_pct"], 1),
+                "ai50_pct": _finite_or_none(ai50_b["wind_farms_by_site"][sk]["excised_pct"], 1),
+                "ai65_pct": _finite_or_none(ai65_b["wind_farms_by_site"][sk]["excised_pct"], 1),
+            }
+        )
+
+    clutter_payload = {
+        "train_summary": clt_metrics["train_summary"],
+        "naive": {
+            "wf_recall_pct": _finite_or_none(naive_b["wind_farms_overall"]["excised_recall_pct"], 1),
+            "tds_carve_pct": _finite_or_none(naive_b["supercell_preservation"]["low_rho_hail_tds_false_carveout_pct"], 1),
+            "core_carve_pct": _finite_or_none(naive_b["supercell_preservation"]["core_false_carveout_pct"], 1),
+        },
+        "cmd45": {
+            "wf_recall_pct": _finite_or_none(cmd45_b["wind_farms_overall"]["excised_recall_pct"], 1),
+            "tds_carve_pct": _finite_or_none(cmd45_b["supercell_preservation"]["low_rho_hail_tds_false_carveout_pct"], 1),
+            "core_carve_pct": _finite_or_none(cmd45_b["supercell_preservation"]["core_false_carveout_pct"], 1),
+            "central_tds_carve_pct": _finite_or_none(
+                cmd45_b["supercell_preservation"]["by_cell"]["Central_Tornadic_Supercell"][
+                    "low_rho_hail_tds_false_carveout_pct"
+                ],
+                1,
+            ),
+        },
+        "ai50": {
+            "wf_recall_pct": _finite_or_none(ai50_b["wind_farms_overall"]["excised_recall_pct"], 1),
+            "tds_carve_pct": _finite_or_none(ai50_b["supercell_preservation"]["low_rho_hail_tds_false_carveout_pct"], 1),
+            "core_carve_pct": _finite_or_none(ai50_b["supercell_preservation"]["core_false_carveout_pct"], 1),
+            "central_tds_carve_pct": _finite_or_none(
+                ai50_b["supercell_preservation"]["by_cell"]["Central_Tornadic_Supercell"][
+                    "low_rho_hail_tds_false_carveout_pct"
+                ],
+                1,
+            ),
+            "wf5_embedded_pct": _finite_or_none(
+                ai50_b["wind_farms_by_site"]["WF5_Bucklin_SE_Embedded"]["excised_pct"], 1
+            ),
+        },
+        "ai65": {
+            "wf_recall_pct": _finite_or_none(ai65_b["wind_farms_overall"]["excised_recall_pct"], 1),
+            "tds_carve_pct": _finite_or_none(ai65_b["supercell_preservation"]["low_rho_hail_tds_false_carveout_pct"], 1),
+            "core_carve_pct": _finite_or_none(ai65_b["supercell_preservation"]["core_false_carveout_pct"], 1),
+        },
+        "ai80": {
+            "wf_recall_pct": _finite_or_none(ai80_b["wind_farms_overall"]["excised_recall_pct"], 1),
+            "tds_carve_pct": _finite_or_none(ai80_b["supercell_preservation"]["low_rho_hail_tds_false_carveout_pct"], 1),
+            "core_carve_pct": _finite_or_none(ai80_b["supercell_preservation"]["core_false_carveout_pct"], 1),
+        },
+        "fuzzy_pareto": kb["fuzzy_pareto_sweep"],
+        "ai_pareto": kb["polar_clutter_unet_pareto_sweep"],
+        "site_rows": clutter_site_rows,
+        "kfws_real_generic": clt_metrics.get("kfws_real_generic"),
+        "heldout_synthetic_inpainting": clt_metrics.get("heldout_synthetic_inpainting"),
+    }
+
+    # 4C: Real-Hardware Furuno X-Band Sim-to-Real & Ku-Band (13.6 GHz) Stress Test
+    furuno = rx_metrics["real_hardware_furuno_xband"]
+    f_v3 = furuno["furuno_v3_convective"]
+    f_v10 = furuno["furuno_v10_low_elev"]
+    ku_bench = rx_metrics["kuband_13p6ghz_benchmark"]
+    ku_kfws = ku_bench["volumes"]["kfws_bowecho_2024"]
+    ku_kddc = ku_bench["volumes"]["kddc_supercell_2016"]
+
+    # Map v2 rows by (site, band) for optional chart augmentation
+    v2_by_key = {(r["site"], r["band"]): r for r in v2_info.get("sweep_rows", []) if r.get("split") == "test"}
+
+    kfws_x = att_sweeps[0]
+    kddc_x = att_sweeps[1]
+    band_comparison = [
+        {
+            "label": "KFWS · X-Band (9.4 GHz)",
+            "site": "KFWS",
+            "band": "X-Band",
+            "extinguished_pct": kfws_x["extinguished_pct"],
+            "zphi_all_rec_pct": kfws_x["zphi_all_rec_pct"],
+            "ai_v1_all_rec_pct": kfws_x["ai_all_rec_pct"],
+            "ai_v2_all_rec_pct": _safe_get(v2_by_key.get(("KFWS", "x")), "v2_all_rec_pct"),
+            "zphi_surv_rmse_db": kfws_x["zphi_surv_rmse_db"],
+            "ai_v1_surv_rmse_db": kfws_x["ai_surv_rmse_db"],
+            "ai_v2_surv_rmse_db": _safe_get(v2_by_key.get(("KFWS", "x")), "v2_surv_rmse_db"),
+        },
+        {
+            "label": "KFWS · Ku-Band (13.6 GHz)",
+            "site": "KFWS",
+            "band": "Ku-Band",
+            "extinguished_pct": _finite_or_none(
+                _safe_get(ku_kfws, "raw_kuband_degradation", "severe_core_counts", "extinguished_pct"), 1
+            ),
+            "zphi_all_rec_pct": _finite_or_none(
+                _safe_get(ku_kfws, "classical_kuband_zphi", "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"),
+                1,
+            ),
+            "ai_v1_all_rec_pct": _finite_or_none(
+                _safe_get(
+                    ku_kfws, "zeroshot_xband_polar_unet_on_kuband", "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"
+                ),
+                1,
+            ),
+            "ai_v2_all_rec_pct": _safe_get(v2_by_key.get(("KFWS", "ku")), "v2_all_rec_pct"),
+            "zphi_surv_rmse_db": _finite_or_none(_safe_get(ku_kfws, "classical_kuband_zphi", "surviving_severe_z40", "rmse_db"), 2),
+            "ai_v1_surv_rmse_db": _finite_or_none(
+                _safe_get(ku_kfws, "zeroshot_xband_polar_unet_on_kuband", "surviving_severe_z40", "rmse_db"), 2
+            ),
+            "ai_v2_surv_rmse_db": _safe_get(v2_by_key.get(("KFWS", "ku")), "v2_surv_rmse_db"),
+        },
+        {
+            "label": "KDDC · X-Band (9.4 GHz)",
+            "site": "KDDC",
+            "band": "X-Band",
+            "extinguished_pct": kddc_x["extinguished_pct"],
+            "zphi_all_rec_pct": kddc_x["zphi_all_rec_pct"],
+            "ai_v1_all_rec_pct": kddc_x["ai_all_rec_pct"],
+            "ai_v2_all_rec_pct": _safe_get(v2_by_key.get(("KDDC", "x")), "v2_all_rec_pct"),
+            "zphi_surv_rmse_db": kddc_x["zphi_surv_rmse_db"],
+            "ai_v1_surv_rmse_db": kddc_x["ai_surv_rmse_db"],
+            "ai_v2_surv_rmse_db": _safe_get(v2_by_key.get(("KDDC", "x")), "v2_surv_rmse_db"),
+        },
+        {
+            "label": "KDDC · Ku-Band (13.6 GHz)",
+            "site": "KDDC",
+            "band": "Ku-Band",
+            "extinguished_pct": _finite_or_none(
+                _safe_get(ku_kddc, "raw_kuband_degradation", "severe_core_counts", "extinguished_pct"), 1
+            ),
+            "zphi_all_rec_pct": _finite_or_none(
+                _safe_get(ku_kddc, "classical_kuband_zphi", "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"),
+                1,
+            ),
+            "ai_v1_all_rec_pct": _finite_or_none(
+                _safe_get(
+                    ku_kddc, "zeroshot_xband_polar_unet_on_kuband", "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"
+                ),
+                1,
+            ),
+            "ai_v2_all_rec_pct": _safe_get(v2_by_key.get(("KDDC", "ku")), "v2_all_rec_pct"),
+            "zphi_surv_rmse_db": _finite_or_none(_safe_get(ku_kddc, "classical_kuband_zphi", "surviving_severe_z40", "rmse_db"), 2),
+            "ai_v1_surv_rmse_db": _finite_or_none(
+                _safe_get(ku_kddc, "zeroshot_xband_polar_unet_on_kuband", "surviving_severe_z40", "rmse_db"), 2
+            ),
+            "ai_v2_surv_rmse_db": _safe_get(v2_by_key.get(("KDDC", "ku")), "v2_surv_rmse_db"),
+        },
+    ]
+
+    # 4D: Edge Compute, Complexity & Quantized Latency Benchmark Table
+    cpu_ref = classical_cpu_ms or {"zphi_720x512_ms": None, "fuzzy_cmd_720x512_ms": None}
+    att_lat = att_metrics["latency_benchmark"]
+    clt_lat = clt_metrics["latency_benchmark"]
+
+    edge_rows: list[dict[str, Any]] = [
+        {
+            "name": "Classical ZPHI (1D Ray DSP)",
+            "kind": "Classical DSP",
+            "input_shape": "720 × 512",
+            "params_m": 0.0,
+            "gmacs": 0.002,
+            "weights_fp32_mb": 0.0,
+            "weights_fp16_mb": 0.0,
+            "weights_int8_mb": 0.0,
+            "cuda_fp32_ms": None,
+            "cuda_fp32_vram_mb": None,
+            "cuda_fp16_ms": None,
+            "cuda_fp16_vram_mb": None,
+            "cuda_bf16_ms": None,
+            "cpu_fp32_ms": _finite_or_none(cpu_ref.get("zphi_720x512_ms"), 1),
+            "onnx_cpu_fp32_ms": None,
+            "onnx_fp32_mb": None,
+            "onnx_cpu_int8_ms": None,
+            "onnx_int8_mb": None,
+            "note": "Closed-form 1D Φ_DP-constrained DSP; blind (<MDS) recovery = 0.0%",
+        },
+        {
+            "name": "Classical Fuzzy-Logic CMD",
+            "kind": "Classical DSP",
+            "input_shape": "720 × 512",
+            "params_m": 0.0,
+            "gmacs": 0.01,
+            "weights_fp32_mb": 0.0,
+            "weights_fp16_mb": 0.0,
+            "weights_int8_mb": 0.0,
+            "cuda_fp32_ms": None,
+            "cuda_fp32_vram_mb": None,
+            "cuda_fp16_ms": None,
+            "cuda_fp16_vram_mb": None,
+            "cuda_bf16_ms": None,
+            "cpu_fp32_ms": _finite_or_none(cpu_ref.get("fuzzy_cmd_720x512_ms"), 1),
+            "onnx_cpu_fp32_ms": None,
+            "onnx_fp32_mb": None,
+            "onnx_cpu_int8_ms": None,
+            "onnx_int8_mb": None,
+            "note": "3×5 dual-pol texture + Gaussian inpaint; carves 29.9% of hail/TDS",
+        },
+        {
+            "name": "PolarAttenuationUNet (v1)",
+            "kind": "AI+Physics (Atten)",
+            "input_shape": "1×7×720×512",
+            "params_m": _finite_or_none(att_lat["complexity"]["params_millions"], 3),
+            "gmacs": _finite_or_none(att_lat["complexity"]["gmacs_per_sweep"], 2),
+            "weights_fp32_mb": _finite_or_none(att_lat["complexity"]["weights_fp32_mb"], 2),
+            "weights_fp16_mb": _finite_or_none(att_lat["complexity"]["weights_fp16_mb"], 2),
+            "weights_int8_mb": _finite_or_none(att_lat["complexity"]["weights_int8_mb"], 2),
+            "cuda_fp32_ms": _finite_or_none(att_lat["timings_ms"].get("cuda_fp32_ms"), 2),
+            "cuda_fp32_vram_mb": _finite_or_none(att_lat["timings_ms"].get("cuda_fp32_vram_mb"), 1),
+            "cuda_fp16_ms": _finite_or_none(att_lat["timings_ms"].get("cuda_fp16_ms"), 2),
+            "cuda_fp16_vram_mb": _finite_or_none(att_lat["timings_ms"].get("cuda_fp16_vram_mb"), 1),
+            "cuda_bf16_ms": _finite_or_none(att_lat["timings_ms"].get("cuda_bf16_ms"), 2),
+            "cpu_fp32_ms": _finite_or_none(att_lat["timings_ms"].get("cpu_fp32_ms"), 1),
+            "onnx_cpu_fp32_ms": _finite_or_none(att_lat["timings_ms"].get("onnx_cpu_fp32_ms"), 1),
+            "onnx_fp32_mb": _finite_or_none(att_lat.get("onnx_fp32_mb"), 2),
+            "onnx_cpu_int8_ms": _finite_or_none(att_lat["timings_ms"].get("onnx_cpu_int8_ms"), 1),
+            "onnx_int8_mb": _finite_or_none(att_lat.get("onnx_int8_mb"), 2),
+            "note": att_lat.get("onnx_status", "Monotonic PIA + MDS physics heads"),
+        },
+        {
+            "name": "PolarClutterUNet (v1)",
+            "kind": "AI+Physics (Clutter)",
+            "input_shape": "1×10×720×512",
+            "params_m": _finite_or_none(clt_lat["complexity"]["params_millions"], 3),
+            "gmacs": _finite_or_none(clt_lat["complexity"]["gmacs_per_sweep"], 2),
+            "weights_fp32_mb": _finite_or_none(clt_lat["complexity"]["weights_fp32_mb"], 2),
+            "weights_fp16_mb": _finite_or_none(clt_lat["complexity"]["weights_fp16_mb"], 2),
+            "weights_int8_mb": _finite_or_none(clt_lat["complexity"]["weights_int8_mb"], 2),
+            "cuda_fp32_ms": _finite_or_none(clt_lat["timings_ms"].get("cuda_fp32_ms"), 2),
+            "cuda_fp32_vram_mb": _finite_or_none(clt_lat["timings_ms"].get("cuda_fp32_vram_mb"), 1),
+            "cuda_fp16_ms": _finite_or_none(clt_lat["timings_ms"].get("cuda_fp16_ms"), 2),
+            "cuda_fp16_vram_mb": _finite_or_none(clt_lat["timings_ms"].get("cuda_fp16_vram_mb"), 1),
+            "cuda_bf16_ms": _finite_or_none(clt_lat["timings_ms"].get("cuda_bf16_ms"), 2),
+            "cpu_fp32_ms": _finite_or_none(clt_lat["timings_ms"].get("cpu_fp32_ms"), 1),
+            "onnx_cpu_fp32_ms": _finite_or_none(clt_lat["timings_ms"].get("onnx_cpu_fp32_ms"), 1),
+            "onnx_fp32_mb": _finite_or_none(clt_lat.get("onnx_fp32_mb"), 2),
+            "onnx_cpu_int8_ms": _finite_or_none(clt_lat["timings_ms"].get("onnx_cpu_int8_ms"), 1),
+            "onnx_int8_mb": _finite_or_none(clt_lat.get("onnx_int8_mb"), 2),
+            "note": "ONNX FP32 (15.41 MB) & INT8 (4.32 MB, 3.57× shrink) verified on CPU",
+        },
+    ]
+
+    # Auto-append v2 model row to Edge Compute table if v2 latency benchmark is present
+    if v2_info.get("ready") and isinstance(v2_info.get("latency_benchmark"), dict):
+        v2_lat = v2_info["latency_benchmark"]
+        v2_cx = v2_lat.get("complexity", {}) or {}
+        v2_tm = v2_lat.get("timings_ms", {}) or {}
+        v2_shape = v2_lat.get("sweep_shape")
+        shape_str = "×".join(str(x) for x in v2_shape) if isinstance(v2_shape, list) else "1×10×720×512"
+        edge_rows.append(
+            {
+                "name": "PolarAttenuationUNetV2 (X+Ku)",
+                "kind": "AI+Physics (Dual-Band)",
+                "input_shape": shape_str,
+                "params_m": _finite_or_none(v2_cx.get("params_millions"), 3),
+                "gmacs": _finite_or_none(v2_cx.get("gmacs_per_sweep"), 2),
+                "weights_fp32_mb": _finite_or_none(v2_cx.get("weights_fp32_mb"), 2),
+                "weights_fp16_mb": _finite_or_none(v2_cx.get("weights_fp16_mb"), 2),
+                "weights_int8_mb": _finite_or_none(v2_cx.get("weights_int8_mb"), 2),
+                "cuda_fp32_ms": _finite_or_none(v2_tm.get("cuda_fp32_ms"), 2),
+                "cuda_fp32_vram_mb": _finite_or_none(v2_tm.get("cuda_fp32_vram_mb"), 1),
+                "cuda_fp16_ms": _finite_or_none(v2_tm.get("cuda_fp16_ms"), 2),
+                "cuda_fp16_vram_mb": _finite_or_none(v2_tm.get("cuda_fp16_vram_mb"), 1),
+                "cuda_bf16_ms": _finite_or_none(v2_tm.get("cuda_bf16_ms"), 2),
+                "cpu_fp32_ms": _finite_or_none(v2_tm.get("cpu_fp32_ms"), 1),
+                "onnx_cpu_fp32_ms": _finite_or_none(v2_tm.get("onnx_cpu_fp32_ms"), 1),
+                "onnx_fp32_mb": _finite_or_none(v2_lat.get("onnx_fp32_mb"), 2),
+                "onnx_cpu_int8_ms": _finite_or_none(v2_tm.get("onnx_cpu_int8_ms"), 1),
+                "onnx_int8_mb": _finite_or_none(v2_lat.get("onnx_int8_mb"), 2),
+                "note": "Dual-band X+Ku frequency-conditioned + ONNX-exportable monotonic head",
+            }
+        )
+
+    # Encode Day 4 figures as compact WebP data URIs for crisp lightbox zoom & small HTML
+    d4_image_paths = {
+        "kfws_att_showdown": d4_dir / "kfws_attenuation_ai_showdown.png",
+        "kfws_att_radial": d4_dir / "kfws_attenuation_ai_radial.png",
+        "kddc_att_showdown": d4_dir / "kddc_attenuation_ai_showdown.png",
+        "kddc_clt_showdown": d4_dir / "kddc_clutter_ai_showdown.png",
+        "kddc_clt_pareto": d4_dir / "kddc_clutter_pareto_breakthrough.png",
+        "furuno_v3": rx_dir / "furuno_v3_convective_validation.png",
+        "furuno_v10": rx_dir / "furuno_v10_low_elev_validation.png",
+        "kfws_kuband": rx_dir / "kfws_kuband_benchmark.png",
+        "kddc_kuband": rx_dir / "kddc_kuband_benchmark.png",
+    }
+    d4_images: dict[str, str] = {}
+    for k, p in d4_image_paths.items():
+        uri = _encode_png_file_webp_b64(p, max_width=1400, quality=82)
+        if uri is None:
+            raise FileNotFoundError(f"Expected Day 4 figure missing: {p}")
+        d4_images[k] = uri
+
+    day4_payload = {
+        "attenuation_train": att_metrics["train_summary"],
+        "attenuation_sweeps": att_sweeps,
+        "clutter": clutter_payload,
+        "real_xband": {
+            "created_utc": rx_metrics.get("created_utc"),
+            "furuno_v3": f_v3,
+            "furuno_v10": f_v10,
+            "kuband_gamma_h": ku_bench.get("derived_gamma_h_ku_db_per_deg", 0.52),
+            "kuband_kfws": ku_kfws,
+            "kuband_kddc": ku_kddc,
+            "band_comparison": band_comparison,
+            "v2_engineering_recommendation": ku_bench.get("v2_engineering_recommendation"),
+        },
+        "edge_benchmarks": {
+            "device_name": att_lat.get("device_name", "NVIDIA GeForce RTX 5070 Laptop GPU"),
+            "sweep_budget_ms": 4000.0,
+            "rows": edge_rows,
+        },
+        "v2": v2_info,
+    }
+    return day4_payload, d4_images
 
 
 # =============================================================================
@@ -789,8 +1540,16 @@ def build_report_data() -> dict:
         "validation": _make_overview_validation_b64(kddc_sweep, kddc_tex, radial_diag),
     }
 
+    # -------------------------------------------------------------------------
+    # DAY 4: AI+Physics Showdown, Real Furuno X-Band & Ku-Band, Edge Latency, v2
+    # -------------------------------------------------------------------------
+    print("  [Day 4] Timing classical 720×512 CPU DSP baselines & loading Day 4 + Furuno/Ku-Band metrics...")
+    classical_cpu_ms = _measure_classical_720x512_cpu_ms(proc_dir)
+    day4_payload, day4_images = build_day4_payload(classical_cpu_ms=classical_cpu_ms)
+
     return {
         "overview_images": overview_images,
+        "day4_images": day4_images,
         "colormaps": {
             "reflectivity": _mpl_cmap_to_plotly("ChaseSpectral", 24),
             "inferno": _mpl_cmap_to_plotly("inferno", 16),
@@ -856,6 +1615,7 @@ def build_report_data() -> dict:
             "att_patch": att_patch_qa,
             "synth_ktlx": {"x": kx, "y": ky, "clean": k_clean, "cluttered": k_clut, "mask": k_mask},
         },
+        "day4": day4_payload,
     }
 
 
@@ -869,7 +1629,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>weather-radar-dsp — Running Project Report (Days 1–3)</title>
+<title>weather-radar-dsp — Running Project Report (Days 1–4)</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%231E4D8C'/><circle cx='16' cy='16' r='8' fill='none' stroke='%23FFFFFF' stroke-width='2'/><line x1='16' y1='16' x2='25' y2='9' stroke='%23FFFFFF' stroke-width='2.5'/></svg>" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1103,9 +1863,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .callout.ok { border-left-color: var(--ok); background: var(--ok-soft); }
   .callout strong { color: var(--ink); }
 
-  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 18px; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 960px) { .grid-2, .two-col { grid-template-columns: 1fr; } }
+  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 18px; }
+  .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .card, .two-col > *, .grid-2 > *, .primer-text, .primer-media, .fig-grid > *, .kpi-grid > *, .steps-grid > * { min-width: 0; }
+  code { overflow-wrap: anywhere; word-break: break-word; }
+  .callout, .primer-text { overflow-wrap: break-word; }
+  .katex-display { overflow-x: auto; overflow-y: hidden; max-width: 100%; padding-bottom: 4px; }
+  @media (max-width: 960px) { .grid-2, .two-col { grid-template-columns: minmax(0, 1fr); } }
 
   /* Controls */
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
@@ -1376,6 +2140,158 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     color: #364152;
   }
 
+  /* Header Showcase CTA & Hero Executive Banner */
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  a.showcase-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent);
+    color: #FFFFFF !important;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 12.6px;
+    font-weight: 600;
+    box-shadow: 0 2px 6px rgba(30, 77, 140, 0.22);
+    transition: opacity 0.14s ease, transform 0.14s ease;
+    white-space: nowrap;
+  }
+  a.showcase-pill:hover { opacity: 0.92; text-decoration: none; transform: translateY(-1px); }
+
+  .cta-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 16px 0 18px;
+    padding: 15px 20px;
+    border-radius: 12px;
+    background: linear-gradient(95deg, var(--accent-soft), var(--surface-alt));
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  }
+  .cta-banner-copy {
+    max-width: 640px;
+    font-size: 14px;
+    color: var(--ink-secondary);
+  }
+  .cta-banner-copy strong {
+    display: block;
+    font-size: 15px;
+    color: var(--ink);
+    margin-bottom: 2px;
+  }
+  a.cta-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--accent);
+    color: #FFFFFF !important;
+    font-weight: 600;
+    font-size: 13.6px;
+    padding: 10px 17px;
+    border-radius: 9px;
+    box-shadow: 0 3px 10px rgba(30, 77, 140, 0.24);
+    transition: opacity 0.14s ease, transform 0.14s ease;
+  }
+  a.cta-primary:hover { opacity: 0.93; text-decoration: none; transform: translateY(-1px); }
+
+  .kpi-grid.six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  @media (max-width: 960px) {
+    .kpi-grid.six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 620px) {
+    .kpi-grid.six { grid-template-columns: 1fr; }
+  }
+  .kpi-grid.compact {
+    gap: 10px;
+    margin: 12px 0 14px;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  }
+  .kpi-grid.compact .kpi { padding: 11px 13px; }
+  .kpi-grid.compact .kpi .val { font-size: 20px; }
+
+  /* Day 4 Lightbox-Clickable Figure Cards */
+  .fig-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+    gap: 16px;
+    margin-top: 14px;
+  }
+  .fig-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fig-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 1040px) { .fig-grid.cols-3 { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .fig-grid.cols-2 { grid-template-columns: 1fr; } }
+  .fig-card {
+    position: relative;
+    margin: 0;
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 10px 8px;
+    box-shadow: var(--shadow);
+    cursor: zoom-in;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  }
+  .fig-card:hover {
+    border-color: var(--accent);
+    box-shadow: 0 6px 20px rgba(30, 77, 140, 0.12);
+    transform: translateY(-1px);
+  }
+  .fig-card::after {
+    content: "⤢ Click to enlarge";
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    font-family: "Inter", sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    color: #1E4D8C;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #C9C4B8;
+    border-radius: 999px;
+    padding: 2px 9px;
+    pointer-events: none;
+    opacity: 0.84;
+    transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+  .fig-card:hover::after {
+    opacity: 1;
+    background: #1E4D8C;
+    color: #FFFFFF;
+    border-color: #1E4D8C;
+  }
+  .fig-card img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+  }
+  .sub-tag {
+    display: inline-block;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 9px;
+    border-radius: 999px;
+    margin-bottom: 6px;
+  }
+  .sub-tag.ok { color: var(--ok); background: var(--ok-soft); }
+  .sub-tag.warn { color: var(--warn); background: var(--warn-soft); }
+  .hidden-card { display: none !important; }
+
   footer {
     margin-top: 48px;
     padding-top: 18px;
@@ -1387,6 +2303,28 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     flex-wrap: wrap;
     gap: 10px;
   }
+
+  @media (max-width: 640px) {
+    header.topbar {
+      position: static;
+      padding: 10px 14px;
+      gap: 10px;
+    }
+    main {
+      padding: 16px 12px 56px;
+    }
+    .hero, .card {
+      padding: 16px 14px;
+    }
+    .hero h1 { font-size: 25px; }
+    select.ctl-select { max-width: 100%; }
+    .primer-row, .primer-row.reverse { padding: 14px 12px; gap: 14px; }
+    .callout { padding: 11px 12px; }
+    .cta-banner { padding: 14px; }
+    .plot-box { min-height: 360px; }
+    .plot-box.tall { min-height: 440px; }
+    .katex { font-size: 0.9em; }
+  }
 </style>
 </head>
 <body>
@@ -1394,22 +2332,26 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <header class="topbar">
   <div class="brand">
     <span>weather-radar-dsp</span>
-    <span class="brand-badge">Running Lab Report · Days 1–3</span>
+    <span class="brand-badge">Days 1–4 Complete · Week 3 AI+Physics</span>
   </div>
   <nav class="pills">
     <a href="#overview">Overview</a>
-    <a href="#day1">Day 1 · Maps &amp; Ground Truth</a>
-    <a href="#day2">Day 2 · Attenuation &amp; Clutter</a>
-    <a href="#day3">Day 3 · Dataset &amp; Physics Sim</a>
-    <a href="#roadmap">Day 4+ Roadmap</a>
+    <a href="#day1">Day 1 · Maps</a>
+    <a href="#day2">Day 2 · Baselines</a>
+    <a href="#day3">Day 3 · Dataset</a>
+    <a href="#day4">Day 4 · AI+Physics &amp; Edge</a>
+    <a href="#roadmap">Roadmap</a>
   </nav>
-  <button class="theme-btn" id="themeToggle" type="button">Dark Mode</button>
+  <div class="topbar-right">
+    <a class="showcase-pill" href="./showcase.html">Executive Showcase &rarr;</a>
+    <button class="theme-btn" id="themeToggle" type="button">Dark Mode</button>
+  </div>
 </header>
 
 <main>
   <!-- HERO / OVERVIEW -->
   <section id="overview" class="hero">
-    <div class="eyebrow">8-Week Radar Sprint · Track 1 (Physics-Constrained AI + Software DSP)</div>
+    <div class="eyebrow">8-Week Radar Sprint &middot; Track 1 &middot; Days 1–4 Complete (Week 3 AI+Physics + Real X-Band/Ku-Band + Edge Latency)</div>
     <h1>Physics-Grounded Weather Radar DSP: Attenuation Recovery &amp; Wind-Farm Clutter Excision</h1>
     <p class="lead">
       <strong>Goal of Track 1:</strong> Build a pure-software, physics-constrained AI + DSP engine that solves two high-cost operational failure modes
@@ -1418,26 +2360,44 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <strong>without carving out adjacent giant hail or Tornado Debris Signatures (TDS)</strong>.
     </p>
 
-    <div class="kpi-grid">
+    <div class="cta-banner">
+      <div class="cta-banner-copy">
+        <strong>Interactive Executive Demo Ready</strong>
+        Explore side-by-side curtain-swipe storm recoveries, plain-English vs. radar-engineer toggles, and our real Furuno X-Band &amp; Ku-Band visual gallery.
+      </div>
+      <a class="cta-primary" href="./showcase.html">Open Interactive Executive Showcase (&ldquo;Show Your Parents &amp; CEOs&rdquo;) &rarr;</a>
+    </div>
+
+    <div class="kpi-grid six">
       <div class="kpi ok">
-        <div class="label">External Map Validation</div>
-        <div class="val">874 Turbines</div>
-        <div class="sub">USGS USWTDB (&le;2016) + 112 NOAA SPC storm reports aligned to KDDC &amp; KFWS</div>
+        <div class="label">Day 4 Attenuation AI (KFWS)</div>
+        <div class="val">91.8% Core</div>
+        <div class="sub"><strong>75.3%</strong> &lt;MDS blind-zone recovery vs. 0.0% ZPHI &middot; 1.18 dB surv. RMSE &middot; 0.000% severe FA</div>
       </div>
-      <div class="kpi err">
-        <div class="label">Classical ZPHI Blind Wall</div>
-        <div class="val">27.1% / 16.1%</div>
-        <div class="sub">Severe (&ge;40 dBZ) storm cores totally extinguished below X-band MDS (KFWS / KDDC)</div>
-      </div>
-      <div class="kpi warn">
-        <div class="label">Classical Clutter Pareto Wall</div>
-        <div class="val">29.9% Carved</div>
-        <div class="sub">Low-&rho;<sub>hv</sub> hail/TDS carved (33.0% central supercell) at 92.0% wind-farm recall</div>
+      <div class="kpi ok">
+        <div class="label">Day 4 Clutter Pareto (KDDC)</div>
+        <div class="val">98.5% / 0.3%</div>
+        <div class="sub">Real WF recall vs. TDS carveout — <strong>100&times; less</strong> than CMD (29.9%); <strong>493&times;</strong> at 97.1% recall!</div>
       </div>
       <div class="kpi accent">
-        <div class="label">Day 3 Leak-Free Dataset</div>
-        <div class="val">11 Volumes</div>
-        <div class="sub">7 Train / 2 Val / 2 Held-Out Test &middot; 531 atten + 1,505 clutter patches &middot; RTX 5070 ready</div>
+        <div class="label">Real Furuno X-Band Hardware</div>
+        <div class="val">r = 0.910</div>
+        <div class="sub">2.70 dB PIA RMSE vs. 0.28&middot;&Delta;&Phi;<sub>DP</sub> &middot; 0.27 dB vs. ZPHI &middot; +12.53 dB far-side gain &middot; 0.000% FA</div>
+      </div>
+      <div class="kpi warn">
+        <div class="label">Ku-Band (13.6 GHz) Stress Test</div>
+        <div class="val">66.3% / 41.1%</div>
+        <div class="sub">Severe cores blinded &lt;MDS (KFWS / KDDC, 2.68&times; A<sub>H</sub>) &mdash; directly driving Dual-Band v2</div>
+      </div>
+      <div class="kpi accent">
+        <div class="label">Edge Compute Latency</div>
+        <div class="val">56–58 ms</div>
+        <div class="sub">Full 720&times;512 sweep on RTX 5070 FP16/BF16 (~80&times; real time) &middot; 572 ms ONNX CPU / 4.32 MB INT8</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Ground Truth &amp; Leak-Free Data</div>
+        <div class="val">874 / 11 Vols</div>
+        <div class="sub">USGS USWTDB (&le;2016) + 112 NOAA SPC reports &middot; 7 Train / 2 Val / 2 Test &middot; 0.0 &lt;MDS leakage</div>
       </div>
     </div>
 
@@ -1810,7 +2770,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <h3>Are we simulating RDMs? No — Polar Moment Sweeps (PPIs) vs. RDMs</h3>
       <div class="callout ok">
         <strong>Important Distinction:</strong> We are <strong>NOT simulating Range-Doppler Maps (RDMs) or raw pulse-level baseband I/Q</strong> in
-        <code>weather-radar-dsp</code> (RDMs live in our sibling repos <code>tracking_harness</code> and <code>gpu-dsp-ml-lab</code> for point-target pulse-Doppler TBD).
+        <code>weather-radar-dsp</code> (RDMs live in our sibling repos <code>tracking_harness</code> and <code>gpu-dsp-ml-lab</code> for point-target pulse-Doppler Track-Before-Detect).
         Here, we work directly on <strong>NOAA NEXRAD Level-II polar moment sweeps</strong> resampled onto a canonical
         <strong>720 azimuth rays (0.5&deg;) &times; 512 range gates (0.25 km, 2.1–129.9 km)</strong> grid where every cell holds
         $(Z, v, Z_{DR}, \rho_{hv}, \Phi_{DP})$.
@@ -1924,12 +2884,371 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- DAY 4+ ROADMAP -->
+  <!-- DAY 4: AI+PHYSICS SHOWDOWN, REAL FURUNO X-BAND & KU-BAND, EDGE SPEED -->
+  <!-- ===================================================================== -->
+  <section id="day4" class="day-section">
+    <div class="section-head">
+      <h2>Day 4 — Physics-Constrained AI+Physics Showdown, Real X-Band/Ku-Band &amp; Edge Latency</h2>
+      <span class="status-chip status-done">Completed · Week 3 AI+Physics + Sim-to-Real</span>
+    </div>
+
+    <!-- 4A: X-Band Attenuation Recovery (PolarAttenuationUNet vs ZPHI) -->
+    <div class="card" id="day4-attenuation">
+      <span class="sub-tag">4A &middot; X-Band Attenuation Recovery</span>
+      <h3><code>PolarAttenuationUNet</code> vs. Classical ZPHI Across 4 Site-Disjoint Storms</h3>
+      <p class="desc">
+        <code>PolarAttenuationUNet</code> (3.77M parameters, circular azimuth padding, ZPHI-anchored residual head, monotonic
+        two-way $\text{PIA}_H(r)$ integration, and MDS inequality physics loss) trained on 7 NEXRAD storms (75 epochs, 854 s on RTX 5070)
+        and evaluated strictly zero-shot on held-out <code>KFWS</code> &amp; <code>KDDC</code> (Test) plus <code>KLSX</code> &amp; <code>KLBB</code> (Val).
+        It beats classical ZPHI on surviving-gate accuracy while recovering <strong>75.3%–100.0%</strong> of severe storm cores inside
+        below-MDS blind shadows where ZPHI is structurally stuck at <code>0.0%</code>—with <strong>0.000% clear-air severe false alarms</strong> across all 4 storms.
+      </p>
+
+      <div class="kpi-grid compact">
+        <div class="kpi ok">
+          <div class="label">KFWS All-Severe (&ge;40 dBZ)</div>
+          <div class="val">91.8%</div>
+          <div class="sub">vs. 72.3% ZPHI (+19.5 pts; <strong>75.3%</strong> &lt;MDS blind recovery)</div>
+        </div>
+        <div class="kpi ok">
+          <div class="label">KFWS Surviving Severe RMSE</div>
+          <div class="val">1.18 dB</div>
+          <div class="sub">vs. 1.44 dB ZPHI (&minus;18% error on visible gates)</div>
+        </div>
+        <div class="kpi accent">
+          <div class="label">Val &lt;MDS Recovery (KLSX / KLBB)</div>
+          <div class="val">91.9% / 100%</div>
+          <div class="sub">96.9% / 98.5% total severe recovered (&plusmn;5 dB: 96.1% / 98.3%)</div>
+        </div>
+        <div class="kpi ok">
+          <div class="label">Physics &amp; False-Alarm Audit</div>
+          <div class="val">0.000% FA</div>
+          <div class="sub">Clear-air Z&ge;40 FA = 0.000% &middot; 98.8–99.9% MDS-compliant &middot; monotonic PIA</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <span class="ctl-label">Comparison Metric:</span>
+        <button class="seg-btn active" data-d4att="all_rec">All Severe Recovered (&ge;40 dBZ %)</button>
+        <button class="seg-btn" data-d4att="ext_rec">Extinguished &lt;MDS Recovered (%)</button>
+        <button class="seg-btn" data-d4att="surv_rmse">Surviving Severe RMSE (dB)</button>
+      </div>
+      <div id="plot_day4_att_compare" class="plot-box short"></div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Storm (Split)</th>
+              <th class="num">Blind &lt;MDS (%)</th>
+              <th class="num">ZPHI Surv RMSE</th>
+              <th class="num">AI Surv RMSE</th>
+              <th class="num">ZPHI &lt;MDS Rec</th>
+              <th class="num">AI &lt;MDS Rec</th>
+              <th class="num">ZPHI All Severe</th>
+              <th class="num">AI All Severe</th>
+              <th class="num">MDS Compliant</th>
+              <th class="num">Clear-Air &ge;40 FA</th>
+            </tr>
+          </thead>
+          <tbody id="table_day4_att"></tbody>
+        </table>
+      </div>
+
+      <div class="fig-grid cols-3">
+        <figure class="fig-card">
+          <img src="__IMG_D4_KFWS_ATT_SHOWDOWN__" loading="lazy" alt="KFWS X-band attenuation showdown comparing Raw X-band, ZPHI, PolarAttenuationUNet, and S-band truth" />
+          <figcaption class="primer-caption">
+            <strong>KFWS Bow Echo Showdown (Test):</strong> <code>PolarAttenuationUNet</code> reconstructs 75.3% of the extinguished East-DFW severe bow-echo core behind the 27.1% &lt;MDS shadow while lowering surviving RMSE to 1.18 dB.
+          </figcaption>
+        </figure>
+        <figure class="fig-card">
+          <img src="__IMG_D4_KFWS_ATT_RADIAL__" loading="lazy" alt="KFWS radial profile showing ZPHI cutoff vs PolarAttenuationUNet recovery across the below-MDS blind zone" />
+          <figcaption class="primer-caption">
+            <strong>KFWS Diagnostic Radial (Az 53.8&deg;):</strong> Classical ZPHI halts abruptly at the red MDS wall, while <code>PolarAttenuationUNet</code> continues monotonic $\text{PIA}_H$ integration smoothly through the blind shadow.
+          </figcaption>
+        </figure>
+        <figure class="fig-card">
+          <img src="__IMG_D4_KDDC_ATT_SHOWDOWN__" loading="lazy" alt="KDDC Supercell X-band attenuation showdown comparing ZPHI and PolarAttenuationUNet" />
+          <figcaption class="primer-caption">
+            <strong>KDDC Tornadic Supercell (Test):</strong> Surviving severe RMSE improves from 1.71 dB (ZPHI) to 1.57 dB with 19.5% &lt;MDS blind-zone recovery (85.5% overall) and 0.000% clear-air severe false alarms.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <!-- 4B: Wind-Farm Clutter Excision Pareto Breakthrough -->
+    <div class="card" id="day4-clutter">
+      <span class="sub-tag ok">4B &middot; Wind-Farm Clutter Pareto Breakthrough</span>
+      <h3><code>PolarClutterUNet</code> Shatters the Classical Fuzzy-CMD Hail/TDS Pareto Wall on Real <code>KDDC</code></h3>
+      <p class="desc">
+        Trained strictly on clean storms with KDDC-calibrated synthetic wind-turbine arrays + hard-negative supercell TDS masks
+        (30 epochs, 472 s on RTX 5070) and evaluated <strong>zero-shot on untouched real Kansas wind farms in <code>KDDC</code></strong>
+        (5 USGS-verified farms, 1,562 gates &ge;25 dBZ) alongside 5,071 real low-$\rho_{hv}$ giant-hail / tornado debris gates.
+      </p>
+
+      <div class="callout ok">
+        <strong>Headline Pareto Breakthrough:</strong> At operating threshold <code>t = 0.50</code>, <code>PolarClutterUNet</code> achieves
+        <strong>98.5% real KDDC wind-farm recall</strong>—including <strong>100.0% on <code>WF5 Bucklin SE Embedded</code></strong>
+        (vs. Classical Fuzzy CMD's <code>76.6%</code>)—while cutting false carveout on low-$\rho_{hv}$ hail/TDS from
+        <strong>29.9% &rarr; 0.3% (100&times; reduction)</strong>! At matched <code>97.1%</code> recall (<code>t = 0.65</code> vs. CMD <code>t = 0.35</code>),
+        hail/TDS carveout drops from <strong>49.3% &rarr; 0.1% (493&times; reduction)</strong>; at <code>t = 0.80</code>, recall is <strong>92.3% at 0.0% TDS carveout</strong>.
+      </div>
+
+      <div class="kpi-grid compact">
+        <div class="kpi ok">
+          <div class="label">Real KDDC WF Recall (t=0.50)</div>
+          <div class="val">98.5%</div>
+          <div class="sub">vs. 92.1% Fuzzy CMD &middot; <strong>100.0%</strong> WF1, WF2 &amp; WF5 Embedded</div>
+        </div>
+        <div class="kpi ok">
+          <div class="label">Hail / TDS Carveout (t=0.50)</div>
+          <div class="val">0.3%</div>
+          <div class="sub">vs. 29.9% Fuzzy CMD (<strong>100&times; less</strong>; Central Supercell 0.4% vs 33.0%)</div>
+        </div>
+        <div class="kpi ok">
+          <div class="label">Matched 97.1% Recall (t=0.65)</div>
+          <div class="val">0.1% TDS</div>
+          <div class="sub">vs. 49.3% Fuzzy CMD t=0.35 (<strong>493&times; reduction</strong>)</div>
+        </div>
+        <div class="kpi accent">
+          <div class="label">Zero-Carveout Point (t=0.80)</div>
+          <div class="val">92.3% / 0.0%</div>
+          <div class="sub">Beats CMD t=0.45 recall with literally 0 carved TDS/hail gates</div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div>
+          <div class="controls">
+            <span class="ctl-label">Pareto X-Axis View:</span>
+            <button class="seg-btn active" data-d4pareto="full">Full Frontier (0–105%)</button>
+            <button class="seg-btn" data-d4pareto="zoom">Zoomed Target Zone (0–35%)</button>
+          </div>
+          <div id="plot_day4_clutter_pareto" class="plot-box"></div>
+        </div>
+        <div>
+          <h4 style="margin:4px 0 8px;">Real KDDC Per-Site Wind-Farm Excision &amp; Supercell Preservation</h4>
+          <div class="table-wrap" style="margin-top:0;">
+            <table>
+              <thead>
+                <tr>
+                  <th>KDDC Real Region / Metric</th>
+                  <th class="num">Gates</th>
+                  <th class="num">Naive <span style="text-transform:none">&rho;<sub>hv</sub></span></th>
+                  <th class="num">CMD (0.45)</th>
+                  <th class="num">AI (0.50)</th>
+                  <th class="num">AI (0.65)</th>
+                </tr>
+              </thead>
+              <tbody id="table_day4_clutter"></tbody>
+            </table>
+          </div>
+          <div class="callout" style="margin-top:12px;">
+            <strong>Embedded Clutter Inpainting (Held-Out Synthetic Ground Truth):</strong>
+            <code>PolarClutterUNet</code> neural inpainting head achieves <strong>3.48 dB RMSE</strong> on KFWS (matching/beating 3.50 dB polar Gaussian) and
+            <strong>3.87 dB RMSE</strong> on KDDC, while cleanly preserving <code>0.0%</code> severe-core ($Z \ge 45$) false carveout on real KFWS.
+          </div>
+        </div>
+      </div>
+
+      <div class="fig-grid cols-2">
+        <figure class="fig-card">
+          <img src="__IMG_D4_KDDC_CLT_SHOWDOWN__" loading="lazy" alt="KDDC wind-farm clutter excision showdown: Raw S-band vs Classical Fuzzy CMD vs PolarClutterUNet" />
+          <figcaption class="primer-caption">
+            <strong>Real KDDC Wind-Farm Excision Showdown:</strong> All 5 USGS-verified Kansas wind farms (including <code>WF5 Bucklin SE</code> embedded inside stratiform storm rain) are erased while the 71 dBZ tornadic supercell &amp; 5&Prime; hail TDS remain intact.
+          </figcaption>
+        </figure>
+        <figure class="fig-card">
+          <img src="__IMG_D4_KDDC_CLT_PARETO__" loading="lazy" alt="KDDC Clutter Pareto Breakthrough curve comparing Naive rho_hv, Fuzzy CMD, and PolarClutterUNet" />
+          <figcaption class="primer-caption">
+            <strong>Pareto Frontier Publication Figure:</strong> <code>PolarClutterUNet</code> punches cleanly into the top-left target box (&ge;95% recall, &lt;5% TDS carveout) across <code>t = 0.25–0.65</code>, outperforming Fuzzy CMD by 100&times;–493&times;.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <!-- 4C: Real-Hardware Furuno X-Band Sim-to-Real & Ku-Band (13.6 GHz) Stress Test -->
+    <div class="card" id="day4-sim2real">
+      <span class="sub-tag">4C &middot; Real Hardware X-Band &amp; Ku-Band (13.6 GHz)</span>
+      <h3>Real Furuno X-Band Hardware Sim-to-Real Transfer &amp; Ku-Band Extinction Stress Test</h3>
+      <p class="desc">
+        To validate that our NEXRAD-trained <code>PolarAttenuationUNet</code> transfers beyond simulated S&rarr;X data to genuine
+        commercial X-band RF hardware, we ran zero-shot inference on two real <strong>Furuno WR-series dual-pol X-band (9.4 GHz)</strong>
+        sweeps (<code>v3</code> convective 61 dBZ core &amp; <code>v10</code> low-elevation 0.5&deg; clutter stress test) and benchmarked
+        cross-band <strong>Ku-band (13.6 GHz, $\gamma_H = 0.52\text{ dB/deg}$, $2.68\times\ A_H$)</strong> attenuation on <code>KFWS</code> and <code>KDDC</code>.
+      </p>
+
+      <div class="kpi-grid compact">
+        <div class="kpi ok">
+          <div class="label">Furuno v3 PIA Correlation</div>
+          <div class="val">r = 0.910</div>
+          <div class="sub">2.70 dB RMSE vs. independent 0.28&middot;&Delta;&Phi;<sub>DP</sub> (10,159 high-&rho;<sub>hv</sub> gates)</div>
+        </div>
+        <div class="kpi ok">
+          <div class="label">Furuno v3 vs. ZPHI (Z&ge;35)</div>
+          <div class="val">0.27 dB</div>
+          <div class="sub">Zero-shot RMSE agreement across 11,514 severe convective hardware gates</div>
+        </div>
+        <div class="kpi accent">
+          <div class="label">Furuno Far-Side Recovery</div>
+          <div class="val">+12.53 dB</div>
+          <div class="sub">Behind K<sub>DP</sub>&ge;3&deg;/km rain wall (27.45&rarr;39.98 dBZ; 48.8% promoted &ge;40 dBZ)</div>
+        </div>
+        <div class="kpi ok">
+          <div class="label">Hardware Clear-Air FA</div>
+          <div class="val">0.000%</div>
+          <div class="sub">Zero false echoes across 60,462 (v3) &amp; 185,890 (v10) non-valid gates &middot; 99.6–100% MDS</div>
+        </div>
+        <div class="kpi warn">
+          <div class="label">Ku-Band Blind Extinction</div>
+          <div class="val">66.3% / 41.1%</div>
+          <div class="sub">KFWS / KDDC severe cores lost &lt;MDS at 13.6 GHz (vs. 27.1% / 16.1% X-band)</div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div>
+          <div class="controls">
+            <span class="ctl-label">X-Band vs. Ku-Band Chart:</span>
+            <button class="seg-btn active" data-d4band="recovery">Severe Recovery &amp; &lt;MDS Blind (%)</button>
+            <button class="seg-btn" data-d4band="rmse">Surviving Severe RMSE (dB)</button>
+          </div>
+          <div id="plot_day4_band_stress" class="plot-box"></div>
+        </div>
+        <div>
+          <h4 style="margin:4px 0 8px;">Real Hardware Furuno X-Band &amp; Ku-Band Stress Scorecard</h4>
+          <div class="table-wrap" style="margin-top:0;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Benchmark / Radar</th>
+                  <th class="num">Metric</th>
+                  <th class="num">Classical ZPHI</th>
+                  <th class="num">AI v1 (Zero-Shot)</th>
+                </tr>
+              </thead>
+              <tbody id="table_day4_sim2real"></tbody>
+            </table>
+          </div>
+          <div class="callout warn" style="margin-top:12px;">
+            <strong>Key Ku-Band Finding Driving v2 Architecture:</strong> Zero-shot X-band v1 improves surviving Ku-band severe RMSE
+            (<code>1.47 vs 1.77 dB</code> on KFWS; <code>2.57 vs 2.62 dB</code> on KDDC) with <code>0.000%</code> severe FA,
+            but achieves <strong>0.0% Ku-band &lt;MDS blind recovery</strong> because $A_H(\text{Ku})/A_H(\text{X}) = 2.68\times$ at 45 dBZ.
+            This directly motivates <strong>Dual-Band v2 (X+Ku)</strong> with explicit $(\text{freq}, \gamma_H)$ physics conditioning.
+          </div>
+        </div>
+      </div>
+
+      <div class="fig-grid cols-2">
+        <figure class="fig-card">
+          <img src="__IMG_D4_FURUNO_V3__" loading="lazy" alt="Real hardware Furuno v3 convective X-band zero-shot validation" />
+          <figcaption class="primer-caption">
+            <strong>Real Furuno v3 X-Band Convective (7.8&deg;, 61.0 dBZ, &Delta;&Phi;<sub>DP</sub> = 81.9&deg;):</strong> Zero-shot AI matches independent $0.28\cdot\Delta\Phi_{DP}$ at $r = 0.910$ (2.70 dB RMSE), agrees with ZPHI to 0.27 dB on $Z \ge 35$, and boosts far-side cores by +12.53 dB with 0.000% FA.
+          </figcaption>
+        </figure>
+        <figure class="fig-card">
+          <img src="__IMG_D4_FURUNO_V10__" loading="lazy" alt="Real hardware Furuno v10 low-elevation 0.5 degree clutter stability test" />
+          <figcaption class="primer-caption">
+            <strong>Real Furuno v10 Low-Elevation 0.5&deg; Stress Test (70 km range):</strong> Clean stability in heavy ground clutter with 0.53 dB RMSE vs. ZPHI on $Z \ge 35$, 99.58% MDS compliance, and 0.000% clear-air false alarms across 185,890 gates.
+          </figcaption>
+        </figure>
+        <figure class="fig-card">
+          <img src="__IMG_D4_KFWS_KUBAND__" loading="lazy" alt="KFWS 13.6 GHz Ku-band extreme rain attenuation benchmark" />
+          <figcaption class="primer-caption">
+            <strong>KFWS Ku-Band (13.6 GHz) Stress Test:</strong> Two-way attenuation ($2.68\times$ X-band) wipes out 66.3% of severe gates below MDS, exposing why frequency-conditioned multi-band v2 training is required for Ku-band blind recovery.
+          </figcaption>
+        </figure>
+        <figure class="fig-card">
+          <img src="__IMG_D4_KDDC_KUBAND__" loading="lazy" alt="KDDC 13.6 GHz Ku-band supercell attenuation benchmark" />
+          <figcaption class="primer-caption">
+            <strong>KDDC Supercell Ku-Band (13.6 GHz) Stress Test:</strong> 41.1% of the 71 dBZ supercell core drops below MDS; ZPHI holds 2.62 dB on surviving gates while zero-shot X-band AI improves surviving RMSE to 2.57 dB.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <!-- 4D: Edge Compute, Complexity & Quantized Latency Benchmarks -->
+    <div class="card" id="day4-edge">
+      <span class="sub-tag">4D &middot; Edge Compute &amp; Quantized Latency</span>
+      <h3>Full-Sweep (<code>720 &times; 512</code> = 368,640 Gates) Complexity, Footprint &amp; Real-Time Latency</h3>
+      <p class="desc">
+        Operational pulsed weather radars complete one 360&deg; elevation sweep every <strong>4–6 seconds (4,000–6,000 ms)</strong>.
+        Both Day 4 AI+Physics models run in <strong>56–58 ms</strong> on an edge/laptop RTX 5070 GPU (~<strong>80&times; faster than real time</strong>
+        using ~608–629 MB VRAM in FP16), and <code>PolarClutterUNet</code> exports cleanly to <strong>ONNX Runtime CPU FP32 (572 ms, ~7&times; real time)</strong>
+        and <strong>INT8 (623 ms, 4.32 MB on disk — 3.57&times; smaller)</strong>.
+      </p>
+
+      <div class="controls">
+        <span class="ctl-label">Latency Axis Scale:</span>
+        <button class="seg-btn active" data-d4lat="log">Log Scale (ms/sweep)</button>
+        <button class="seg-btn" data-d4lat="linear">Linear Scale (ms/sweep)</button>
+      </div>
+      <div id="plot_day4_edge_latency" class="plot-box short"></div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Model / Algorithm</th>
+              <th>Input Shape</th>
+              <th class="num">Params</th>
+              <th class="num">GMACs / Sweep</th>
+              <th class="num">Weights (FP32 / FP16 / INT8)</th>
+              <th class="num">RTX 5070 FP32 (VRAM)</th>
+              <th class="num">RTX 5070 FP16 (VRAM)</th>
+              <th class="num">RTX 5070 BF16</th>
+              <th class="num">PyTorch CPU FP32</th>
+              <th class="num">ONNX CPU FP32</th>
+              <th class="num">ONNX CPU INT8 (Size)</th>
+            </tr>
+          </thead>
+          <tbody id="table_day4_edge"></tbody>
+        </table>
+      </div>
+      <p class="desc" style="margin-top:10px;font-size:13px;">
+        <strong>ONNX Export Note:</strong> <code>PolarAttenuationUNet</code> v1 skipped ONNX opset 17 export solely due to
+        <code>torch.cummax</code> inside its monotonicity guard; <code>PolarAttenuationUNetV2</code> replaces this with ONNX-native
+        <code>cumsum(softplus(&middot;))</code> so both attenuation and clutter pipelines deploy seamlessly via ONNX Runtime FP32/INT8.
+      </p>
+    </div>
+
+    <!-- 4E: Auto-Detected v1 vs v2 Dual-Band (X+Ku) Ablation & ONNX INT8 -->
+    <div class="card hidden-card" id="day4_v2_card">
+      <span class="sub-tag ok">4E &middot; Dual-Band v2 (X+Ku) Auto-Detected</span>
+      <h3>v1 vs. v2 Dual-Band (X + Ku) Physics-Conditioned Ablation &amp; ONNX INT8</h3>
+      <p class="desc" id="day4_v2_summary_text"></p>
+      <div class="kpi-grid compact" id="day4_v2_kpis"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Sweep &amp; Band</th>
+              <th class="num">Blind &lt;MDS (%)</th>
+              <th class="num">ZPHI Surv RMSE</th>
+              <th class="num">v1 Surv RMSE</th>
+              <th class="num">v2 Surv RMSE</th>
+              <th class="num">v1 &lt;MDS Rec</th>
+              <th class="num">v2 &lt;MDS Rec</th>
+              <th class="num">v1 All Severe</th>
+              <th class="num">v2 All Severe</th>
+              <th class="num">v2 Clear-Air &ge;40 FA</th>
+            </tr>
+          </thead>
+          <tbody id="table_day4_v2"></tbody>
+        </table>
+      </div>
+      <div class="fig-grid cols-2" id="day4_v2_figs"></div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- RUNNING DELIVERABLE LOG & NEXT MILESTONES -->
   <!-- ===================================================================== -->
   <section id="roadmap" class="day-section">
     <div class="section-head">
       <h2>Running Deliverable Log &amp; Next Milestones</h2>
-      <span class="status-chip status-next">Next Up · Day 4 (RTX 5070 Training)</span>
+      <span class="status-chip status-done" id="roadmap_status_chip">Days 1–4 Complete · Week 4 Showcase Live</span>
     </div>
     <div class="card">
       <div class="table-wrap">
@@ -1943,29 +3262,34 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Day 1</strong> · Real Data &amp; RF Physics</td>
+              <td><strong>Day 1</strong> &middot; Real Data &amp; RF Physics</td>
               <td><span class="status-chip status-done">Done</span></td>
               <td>NOAA NEXRAD AWS split-cut loader, S&rarr;X/Ku rain attenuation + MDS forward model, geographic Carto maps verified against <strong>874 USGS wind turbines</strong> &amp; <strong>112 NOAA SPC reports</strong>.</td>
             </tr>
             <tr>
-              <td><strong>Day 2</strong> · Classical DSP Baselines</td>
+              <td><strong>Day 2</strong> &middot; Classical DSP Baselines</td>
               <td><span class="status-chip status-done">Done</span></td>
               <td>Hitschfeld–Bordan (diverges 266/250 rays), ZPHI (1.45/1.77 dB surviving RMSE, <strong>27.1%/16.1% blind &lt;MDS</strong>), Dual-Pol Fuzzy-Logic CMD (92.0% WF recall, <strong>29.9% hail/TDS carved</strong>).</td>
             </tr>
             <tr>
-              <td><strong>Day 3</strong> · Multi-Volume Dataset</td>
+              <td><strong>Day 3</strong> &middot; Multi-Volume Dataset</td>
               <td><span class="status-chip status-done">Done</span></td>
               <td>11 site-disjoint NEXRAD volumes, 531 attenuation + 1,505 clutter polar patches, zero below-MDS leakage verified, KDDC-calibrated synthetic turbines, RTX 5070 CUDA smoke tests passing.</td>
             </tr>
             <tr>
-              <td><strong>Day 4–5 (Week 3)</strong> · AI+Physics Training</td>
-              <td><span class="status-chip status-next">Next</span></td>
-              <td>Train physics-constrained 2D U-Net / ConvNeXt models on RTX 5070: target <strong>&gt;85–90% severe core recovery across &lt;MDS blind zones</strong> and <strong>&ge;95% WF recall with &lt;5% TDS carveout</strong>; benchmark FP16/INT8 latency.</td>
+              <td><strong>Day 4 (Week 3)</strong> &middot; AI+Physics &amp; Sim-to-Real</td>
+              <td><span class="status-chip status-done">Done</span></td>
+              <td><code>PolarAttenuationUNet</code> (<strong>91.8%</strong> KFWS severe / <strong>75.3%</strong> &lt;MDS recovery, 1.18 dB RMSE, 0.000% FA), <code>PolarClutterUNet</code> (<strong>98.5%</strong> real KDDC WF recall @ <strong>0.3%</strong> TDS carveout — <strong>100&times;</strong> less than CMD; <strong>493&times;</strong> at 97.1%), real Furuno X-band (<strong>r = 0.910</strong>, 0.27 dB vs ZPHI, +12.53 dB gain, 0.000% FA), Ku-band stress test, 56–58 ms RTX 5070 / 572 ms ONNX CPU benchmarks.</td>
             </tr>
             <tr>
-              <td><strong>Week 4</strong> · GitHub Pages Showcase</td>
-              <td><span class="status-chip status-next">Planned</span></td>
-              <td>Publish interactive before/after swipe showcase ("Raw &rarr; Classical DSP &rarr; AI+Physics") and launch Track 3 Wave 2 outreach to Climavision, Tomorrow.io, Array Labs, Umbra, Chaos, and Echodyne.</td>
+              <td><strong>Week 4</strong> &middot; Interactive Executive Showcase</td>
+              <td><span class="status-chip status-done">Done</span></td>
+              <td>Published pixel-aligned before/after curtain-swipe demo (<a href="./showcase.html"><code>docs/showcase.html</code> &rarr;</a>) with Executive / Radar Engineer audience toggle and real Furuno X-Band + Ku-Band gallery.</td>
+            </tr>
+            <tr>
+              <td><strong>Day 4 v2</strong> &middot; Dual-Band (X+Ku) &amp; ONNX INT8</td>
+              <td><span class="status-chip status-next" id="v2_roadmap_chip">In Progress</span></td>
+              <td id="v2_roadmap_desc">21-volume site-disjoint X+Ku dataset ready; training frequency-conditioned <code>PolarAttenuationUNetV2</code> on RTX 5070 with ONNX-exportable monotonic head (auto-ingested into Section 4E upon completion).</td>
             </tr>
           </tbody>
         </table>
@@ -1974,8 +3298,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </section>
 
   <footer>
-    <span>Generated by <code>scripts/build_report.py</code> &middot; Observatory Light Theme (with Dark toggle)</span>
-    <span>Data sources: NOAA NEXRAD Level-II (AWS Open Data) &middot; USGS USWTDB &middot; NOAA SPC Storm Reports</span>
+    <span>Generated by <code>scripts/build_report.py</code> &middot; Observatory Light Theme (with Dark toggle) &middot; <a href="./showcase.html">Open Executive Showcase &rarr;</a></span>
+    <span>Data sources: NOAA NEXRAD Level-II (AWS Open Data) &middot; Furuno WR-Series X-Band &middot; USGS USWTDB &middot; NOAA SPC Storm Reports</span>
   </footer>
 </main>
 
@@ -2002,6 +3326,10 @@ let currentZoomMode = "raw";
 let currentKtlxMode = "cluttered";
 let currentKddcLayer = "z_true";
 let currentKfwsLayer = "z_true";
+let currentD4AttMetric = "all_rec";
+let currentD4ParetoView = "full";
+let currentD4BandMetric = "recovery";
+let currentD4LatScale = "log";
 
 function themeTokens() {
   if (currentTheme === "dark") {
@@ -2044,6 +3372,9 @@ function baseLayout(overrides = {}) {
 // =========================================================================
 // DAY 1: Geographic Carto Maps + USGS Table
 // =========================================================================
+let lastKddcMapStyle = null;
+let lastKfwsMapStyle = null;
+
 function renderKddcMap() {
   const t = themeTokens();
   const kd = D.day1.kddc;
@@ -2113,7 +3444,13 @@ function renderKddcMap() {
       ],
     },
   });
-  Plotly.react("plot_day1_kddc_map", traces, layout, PLOT_CFG);
+  if (lastKddcMapStyle !== null && lastKddcMapStyle !== t.mapStyle) {
+    Plotly.purge("plot_day1_kddc_map");
+    Plotly.newPlot("plot_day1_kddc_map", traces, layout, PLOT_CFG);
+  } else {
+    Plotly.react("plot_day1_kddc_map", traces, layout, PLOT_CFG);
+  }
+  lastKddcMapStyle = t.mapStyle;
 }
 
 function renderKfwsMap() {
@@ -2176,7 +3513,13 @@ function renderKfwsMap() {
       ],
     },
   });
-  Plotly.react("plot_day1_kfws_map", traces, layout, PLOT_CFG);
+  if (lastKfwsMapStyle !== null && lastKfwsMapStyle !== t.mapStyle) {
+    Plotly.purge("plot_day1_kfws_map");
+    Plotly.newPlot("plot_day1_kfws_map", traces, layout, PLOT_CFG);
+  } else {
+    Plotly.react("plot_day1_kfws_map", traces, layout, PLOT_CFG);
+  }
+  lastKfwsMapStyle = t.mapStyle;
 }
 
 function populateUsgsTable() {
@@ -2601,6 +3944,561 @@ function renderDay3Ktlx() {
   Plotly.react("plot_day3_ktlx", traces, layout, PLOT_CFG);
 }
 
+// =========================================================================
+// DAY 4: AI+Physics Showdown, Real Furuno X-Band/Ku-Band, Edge Latency, v2
+// =========================================================================
+function fmtNum(v, dec = 1, suffix = "") {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  return `${Number(v).toFixed(dec)}${suffix}`;
+}
+
+function renderDay4AttCompare() {
+  const t = themeTokens();
+  const rows = D.day4.attenuation_sweeps;
+  const xs = rows.map(r => r.label);
+  let traces = [];
+  let yTitle = "";
+  let yRange = null;
+  let titleText = "";
+
+  if (currentD4AttMetric === "all_rec") {
+    titleText = "All Severe Storm Cores Recovered (≥40 dBZ): Classical ZPHI vs. PolarAttenuationUNet";
+    yTitle = "All Severe Gates Recovered (%)";
+    yRange = [0, 108];
+    traces = [
+      {
+        type: "bar",
+        name: "Classical ZPHI (1D Φ_DP)",
+        x: xs,
+        y: rows.map(r => r.zphi_all_rec_pct),
+        text: rows.map(r => `${r.zphi_all_rec_pct.toFixed(1)}%`),
+        textposition: "outside",
+        marker: { color: "#5C6778" },
+      },
+      {
+        type: "bar",
+        name: "PolarAttenuationUNet (Day 4 AI+Physics)",
+        x: xs,
+        y: rows.map(r => r.ai_all_rec_pct),
+        text: rows.map(r => `${r.ai_all_rec_pct.toFixed(1)}%`),
+        textposition: "outside",
+        marker: { color: "#157F5B" },
+      },
+    ];
+  } else if (currentD4AttMetric === "ext_rec") {
+    titleText = "Below-MDS Blind-Zone Severe Core Recovery: Classical ZPHI (0%) vs. PolarAttenuationUNet";
+    yTitle = "Extinguished (<MDS) Severe Recovered (%)";
+    yRange = [0, 112];
+    traces = [
+      {
+        type: "bar",
+        name: "Classical ZPHI (Structurally Blind <MDS)",
+        x: xs,
+        y: rows.map(r => r.zphi_ext_rec_pct),
+        text: rows.map(r => `${r.zphi_ext_rec_pct.toFixed(1)}%`),
+        textposition: "outside",
+        marker: { color: "#C84B28" },
+      },
+      {
+        type: "bar",
+        name: "PolarAttenuationUNet (Day 4 AI+Physics)",
+        x: xs,
+        y: rows.map(r => r.ai_ext_rec_pct),
+        text: rows.map(r => `${r.ai_ext_rec_pct.toFixed(1)}%`),
+        textposition: "outside",
+        marker: { color: "#1E4D8C" },
+      },
+    ];
+  } else {
+    titleText = "Surviving Severe Core (≥40 dBZ) Reflectivity RMSE: ZPHI vs. PolarAttenuationUNet (Lower Is Better)";
+    yTitle = "Surviving Severe RMSE (dB)";
+    yRange = [0, 2.2];
+    traces = [
+      {
+        type: "bar",
+        name: "Classical ZPHI",
+        x: xs,
+        y: rows.map(r => r.zphi_surv_rmse_db),
+        text: rows.map(r => `${r.zphi_surv_rmse_db.toFixed(2)} dB`),
+        textposition: "outside",
+        marker: { color: "#C84B28" },
+      },
+      {
+        type: "bar",
+        name: "PolarAttenuationUNet (Day 4 AI+Physics)",
+        x: xs,
+        y: rows.map(r => r.ai_surv_rmse_db),
+        text: rows.map(r => `${r.ai_surv_rmse_db.toFixed(2)} dB`),
+        textposition: "outside",
+        marker: { color: "#1E4D8C" },
+      },
+    ];
+  }
+
+  const layout = baseLayout({
+    title: { text: titleText, font: { size: 13 } },
+    barmode: "group",
+    yaxis: { title: yTitle, range: yRange, gridcolor: t.grid, linecolor: t.line },
+    xaxis: { gridcolor: t.grid, linecolor: t.line },
+    legend: { orientation: "h", y: -0.22, font: { size: 11 } },
+    margin: { l: 58, r: 20, t: 42, b: 78 },
+  });
+  Plotly.react("plot_day4_att_compare", traces, layout, PLOT_CFG);
+}
+
+function renderDay4ClutterPareto() {
+  const t = themeTokens();
+  const c = D.day4.clutter;
+  const fz = c.fuzzy_pareto;
+  const ai = c.ai_pareto;
+  const zoomed = currentD4ParetoView === "zoom";
+
+  const traces = [
+    {
+      x: [c.naive.tds_carve_pct],
+      y: [c.naive.wf_recall_pct],
+      text: [`Naive ρ_hv < 0.88<br>WF Recall: ${c.naive.wf_recall_pct}%<br>Hail/TDS Carveout: ${c.naive.tds_carve_pct}%`],
+      hoverinfo: "text",
+      mode: "markers",
+      name: "Naive ρ_hv < 0.88 (68.7% / 100%)",
+      marker: { size: 12, symbol: "x", color: "#B91C1C", line: { width: 2 } },
+    },
+    {
+      x: fz.map(p => p.low_rho_hail_tds_false_carveout_pct),
+      y: fz.map(p => p.wind_farm_recall_pct),
+      text: fz.map(p => `Fuzzy CMD t=${p.threshold.toFixed(2)}<br>WF Recall: ${p.wind_farm_recall_pct}%<br>Hail/TDS Carveout: ${p.low_rho_hail_tds_false_carveout_pct}%<br>Core Carveout: ${p.supercell_core_false_carveout_pct}%`),
+      hoverinfo: "text",
+      mode: "lines+markers",
+      name: "Classical Fuzzy CMD",
+      line: { color: "#C84B28", width: 2.3, dash: "dash" },
+      marker: { size: 7.5, color: "#C84B28" },
+    },
+    {
+      x: ai.map(p => p.low_rho_hail_tds_false_carveout_pct),
+      y: ai.map(p => p.wind_farm_recall_pct),
+      text: ai.map(p => `PolarClutterUNet t=${p.threshold.toFixed(2)}<br>WF Recall: ${p.wind_farm_recall_pct}%<br>Hail/TDS Carveout: ${p.low_rho_hail_tds_false_carveout_pct}%<br>Core Carveout: ${p.supercell_core_false_carveout_pct}%`),
+      hoverinfo: "text",
+      mode: "lines+markers",
+      name: "PolarClutterUNet (AI+Physics)",
+      line: { color: "#157F5B", width: 2.8 },
+      marker: {
+        size: ai.map(p => (p.threshold === 0.5 || p.threshold === 0.65) ? 11 : 7.5),
+        color: ai.map(p => p.threshold === 0.5 ? "#1E4D8C" : "#157F5B"),
+        symbol: ai.map(p => p.threshold === 0.5 ? "star" : "circle"),
+      },
+    },
+  ];
+
+  const isNarrow = window.innerWidth < 600;
+  const layout = baseLayout({
+    title: { text: isNarrow ? "KDDC Pareto: WF Recall vs. TDS Carveout" : "Real KDDC Pareto Breakthrough: Wind-Farm Recall vs. Hail/TDS Carveout", font: { size: isNarrow ? 11.5 : 12.8 } },
+    xaxis: {
+      title: isNarrow ? "Hail / TDS Carveout (%)" : "False Carveout on Low-ρ_hv Hail / Tornado Debris (%)",
+      range: zoomed ? [-0.8, 35] : [-2.5, 105],
+      gridcolor: t.grid,
+      linecolor: t.line,
+      automargin: true,
+    },
+    yaxis: {
+      title: isNarrow ? "WF Recall (%)" : "Real KDDC Wind-Farm Recall (%)",
+      range: zoomed ? [74, 102] : [60, 103],
+      gridcolor: t.grid,
+      linecolor: t.line,
+      automargin: true,
+    },
+    legend: { orientation: "h", y: isNarrow ? -0.30 : -0.22, font: { size: isNarrow ? 10 : 10.8 } },
+    margin: { l: isNarrow ? 46 : 56, r: 16, t: 40, b: isNarrow ? 104 : 88 },
+    shapes: [
+      {
+        type: "rect", x0: 0, x1: 5, y0: 95, y1: 100.5,
+        fillcolor: "rgba(21, 127, 91, 0.16)",
+        line: { color: "#157F5B", width: 1.6, dash: "dot" },
+      },
+    ],
+    annotations: [
+      {
+        x: c.ai50.tds_carve_pct,
+        y: c.ai50.wf_recall_pct,
+        text: `<b>AI t=0.50: ${c.ai50.wf_recall_pct}% WF / ${c.ai50.tds_carve_pct}% TDS</b><br>(100× less carveout!)`,
+        ax: zoomed ? 78 : 95,
+        ay: 28,
+        showarrow: true,
+        arrowhead: 2,
+        arrowcolor: "#1E4D8C",
+        font: { color: "#1E4D8C", size: 10.8 },
+      },
+      {
+        x: c.cmd45.tds_carve_pct,
+        y: c.cmd45.wf_recall_pct,
+        text: `CMD t=0.45<br>(${c.cmd45.wf_recall_pct}% / ${c.cmd45.tds_carve_pct}%)`,
+        ax: zoomed ? -48 : 35,
+        ay: 44,
+        showarrow: true,
+        arrowhead: 2,
+        arrowcolor: "#C84B28",
+        font: { color: "#C84B28", size: 10.5 },
+      },
+    ],
+  });
+  Plotly.react("plot_day4_clutter_pareto", traces, layout, PLOT_CFG);
+}
+
+function renderDay4BandStress() {
+  const t = themeTokens();
+  const rows = D.day4.real_xband.band_comparison;
+  const xs = rows.map(r => r.label);
+  const hasV2 = rows.some(r => r.ai_v2_all_rec_pct !== null && r.ai_v2_all_rec_pct !== undefined);
+  let traces = [];
+  let yTitle = "";
+  let yRange = null;
+  let titleText = "";
+
+  if (currentD4BandMetric === "recovery") {
+    titleText = "X-Band (9.4 GHz) vs. Ku-Band (13.6 GHz): Blind Extinction & Severe Core Recovery";
+    yTitle = "Severe Gates (≥40 dBZ) (%)";
+    yRange = [0, 108];
+    traces = [
+      {
+        type: "bar",
+        name: "Extinguished <MDS (%)",
+        x: xs,
+        y: rows.map(r => r.extinguished_pct),
+        text: rows.map(r => `${fmtNum(r.extinguished_pct, 1, "%")}`),
+        textposition: "outside",
+        marker: { color: "#C84B28" },
+      },
+      {
+        type: "bar",
+        name: "Classical ZPHI All-Severe Recovered (%)",
+        x: xs,
+        y: rows.map(r => r.zphi_all_rec_pct),
+        text: rows.map(r => `${fmtNum(r.zphi_all_rec_pct, 1, "%")}`),
+        textposition: "outside",
+        marker: { color: "#5C6778" },
+      },
+      {
+        type: "bar",
+        name: "AI v1 (X-Band Trained) Recovered (%)",
+        x: xs,
+        y: rows.map(r => r.ai_v1_all_rec_pct),
+        text: rows.map(r => `${fmtNum(r.ai_v1_all_rec_pct, 1, "%")}`),
+        textposition: "outside",
+        marker: { color: "#1E4D8C" },
+      },
+    ];
+    if (hasV2) {
+      traces.push({
+        type: "bar",
+        name: "AI v2 (Dual-Band X+Ku) Recovered (%)",
+        x: xs,
+        y: rows.map(r => r.ai_v2_all_rec_pct),
+        text: rows.map(r => fmtNum(r.ai_v2_all_rec_pct, 1, "%")),
+        textposition: "outside",
+        marker: { color: "#157F5B" },
+      });
+    }
+  } else {
+    titleText = "Surviving Severe Core RMSE (dB): X-Band vs. Ku-Band (Lower Is Better)";
+    yTitle = "Surviving Severe RMSE (dB)";
+    yRange = [0, 3.2];
+    traces = [
+      {
+        type: "bar",
+        name: "Classical ZPHI",
+        x: xs,
+        y: rows.map(r => r.zphi_surv_rmse_db),
+        text: rows.map(r => `${fmtNum(r.zphi_surv_rmse_db, 2)} dB`),
+        textposition: "outside",
+        marker: { color: "#5C6778" },
+      },
+      {
+        type: "bar",
+        name: "AI v1 (X-Band Trained)",
+        x: xs,
+        y: rows.map(r => r.ai_v1_surv_rmse_db),
+        text: rows.map(r => `${fmtNum(r.ai_v1_surv_rmse_db, 2)} dB`),
+        textposition: "outside",
+        marker: { color: "#1E4D8C" },
+      },
+    ];
+    if (hasV2) {
+      traces.push({
+        type: "bar",
+        name: "AI v2 (Dual-Band X+Ku)",
+        x: xs,
+        y: rows.map(r => r.ai_v2_surv_rmse_db),
+        text: rows.map(r => fmtNum(r.ai_v2_surv_rmse_db, 2, " dB")),
+        textposition: "outside",
+        marker: { color: "#157F5B" },
+      });
+    }
+  }
+
+  const isNarrow = window.innerWidth < 600;
+  const layout = baseLayout({
+    title: { text: isNarrow ? "X-Band vs. Ku-Band Stress Test" : titleText, font: { size: isNarrow ? 11.5 : 12.6 } },
+    barmode: "group",
+    yaxis: { title: yTitle, range: yRange, gridcolor: t.grid, linecolor: t.line, automargin: true },
+    xaxis: { tickangle: isNarrow ? -24 : -14, gridcolor: t.grid, linecolor: t.line, automargin: true },
+    legend: { orientation: "h", y: isNarrow ? -0.36 : -0.27, font: { size: isNarrow ? 9.8 : 10.6 } },
+    margin: { l: isNarrow ? 46 : 56, r: 14, t: 40, b: isNarrow ? 114 : 96 },
+  });
+  Plotly.react("plot_day4_band_stress", traces, layout, PLOT_CFG);
+}
+
+function renderDay4EdgeLatency() {
+  const t = themeTokens();
+  const eb = D.day4.edge_benchmarks;
+  const bars = [];
+  for (const r of eb.rows) {
+    if (r.cuda_bf16_ms != null) bars.push({ label: `${r.name} · RTX 5070 BF16`, ms: r.cuda_bf16_ms, color: "#157F5B" });
+    if (r.cuda_fp16_ms != null) bars.push({ label: `${r.name} · RTX 5070 FP16`, ms: r.cuda_fp16_ms, color: "#1E4D8C" });
+    if (r.cuda_fp32_ms != null) bars.push({ label: `${r.name} · RTX 5070 FP32`, ms: r.cuda_fp32_ms, color: "#3B82C4" });
+    if (r.onnx_cpu_fp32_ms != null) bars.push({ label: `${r.name} · ONNX CPU FP32`, ms: r.onnx_cpu_fp32_ms, color: "#C48A14" });
+    if (r.onnx_cpu_int8_ms != null) bars.push({ label: `${r.name} · ONNX CPU INT8`, ms: r.onnx_cpu_int8_ms, color: "#7A4B94" });
+    if (r.cpu_fp32_ms != null) {
+      const isDsp = r.kind === "Classical DSP";
+      bars.push({
+        label: `${r.name} · ${isDsp ? "CPU DSP" : "PyTorch CPU FP32"}`,
+        ms: r.cpu_fp32_ms,
+        color: isDsp ? "#5C6778" : "#C84B28",
+      });
+    }
+  }
+  bars.sort((a, b) => a.ms - b.ms);
+
+  const traces = [{
+    type: "bar",
+    orientation: "h",
+    y: bars.map(b => b.label),
+    x: bars.map(b => b.ms),
+    text: bars.map(b => `${b.ms.toFixed(1)} ms`),
+    textposition: "outside",
+    marker: { color: bars.map(b => b.color) },
+    hovertemplate: "<b>%{y}</b><br>Full 720×512 sweep: %{x:.1f} ms<extra></extra>",
+  }];
+
+  const isLog = currentD4LatScale === "log";
+  const isNarrow = window.innerWidth < 600;
+  const layout = baseLayout({
+    title: { text: isNarrow ? "Full-Sweep Latency vs. 4 s Budget" : "Full-Sweep (720×512) Inference Latency vs. 4,000 ms Real-Time Radar Sweep Budget", font: { size: isNarrow ? 11.5 : 13 }, y: 0.98, yanchor: "top" },
+    height: Math.max(395, 76 + bars.length * 32),
+    margin: { l: isNarrow ? 140 : 270, r: isNarrow ? 44 : 72, t: 74, b: 54 },
+    xaxis: {
+      title: "Latency per Full 360° Sweep (ms)",
+      type: isLog ? "log" : "linear",
+      range: isLog ? [1.2, 3.82] : [0, 4400],
+      gridcolor: t.grid,
+      linecolor: t.line,
+      automargin: true,
+    },
+    yaxis: { automargin: true, gridcolor: t.grid, linecolor: t.line, tickfont: { size: isNarrow ? 9.5 : 11.5 } },
+    shapes: [
+      {
+        type: "line", x0: 4000, x1: 4000, y0: 0, y1: 1, yref: "paper",
+        line: { color: "#B91C1C", width: 1.8, dash: "dash" },
+      },
+      {
+        type: "line", x0: 100, x1: 100, y0: 0, y1: 1, yref: "paper",
+        line: { color: "#157F5B", width: 1.4, dash: "dot" },
+      },
+    ],
+    annotations: [
+      { x: isLog ? Math.log10(4000) : 4000, y: 1.01, yref: "paper", yanchor: "bottom", yshift: 4, text: "<b>4 s Sweep Budget</b>", showarrow: false, font: { color: "#B91C1C", size: isNarrow ? 9.5 : 10.8 }, xanchor: "right" },
+      { x: isLog ? Math.log10(100) : 100, y: 1.01, yref: "paper", yanchor: "bottom", yshift: 4, text: "<b>100 ms Edge Target</b>", showarrow: false, font: { color: "#157F5B", size: isNarrow ? 9.5 : 10.8 }, xanchor: "left" },
+    ],
+  });
+  Plotly.react("plot_day4_edge_latency", traces, layout, PLOT_CFG);
+}
+
+function populateDay4Tables() {
+  // 4A Attenuation Table
+  const attBody = document.getElementById("table_day4_att");
+  attBody.innerHTML = D.day4.attenuation_sweeps.map(r => `
+    <tr>
+      <td><strong>${r.site}</strong> (${r.title} &middot; ${r.split})</td>
+      <td class="num">${fmtNum(r.extinguished_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(r.zphi_surv_rmse_db, 2, " dB")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(r.ai_surv_rmse_db, 2, " dB")}</td>
+      <td class="num" style="color:var(--err);">${fmtNum(r.zphi_ext_rec_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--accent);font-weight:700;">${fmtNum(r.ai_ext_rec_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(r.zphi_all_rec_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(r.ai_all_rec_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(r.mds_compliant_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(r.clear_fa40_pct, 3, "%")}</td>
+    </tr>`).join("");
+
+  // 4B Clutter Table
+  const c = D.day4.clutter;
+  const cltBody = document.getElementById("table_day4_clutter");
+  const siteHtml = c.site_rows.map(r => `
+    <tr>
+      <td><code>${r.label}</code></td>
+      <td class="num">${r.gates}</td>
+      <td class="num">${fmtNum(r.naive_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(r.cmd45_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(r.ai50_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(r.ai65_pct, 1, "%")}</td>
+    </tr>`).join("");
+  const summaryHtml = `
+    <tr style="border-top:2px solid var(--border-strong);">
+      <td><strong>All 5 Wind Farms Recall (&ge;25 dBZ)</strong></td>
+      <td class="num">1,562</td>
+      <td class="num">${fmtNum(c.naive.wf_recall_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(c.cmd45.wf_recall_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(c.ai50.wf_recall_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(c.ai65.wf_recall_pct, 1, "%")}</td>
+    </tr>
+    <tr>
+      <td><strong>Low-&rho;<sub>hv</sub> Hail / TDS Carveout (Lower Better)</strong></td>
+      <td class="num">5,071</td>
+      <td class="num" style="color:var(--err);font-weight:700;">${fmtNum(c.naive.tds_carve_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--err);font-weight:700;">${fmtNum(c.cmd45.tds_carve_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(c.ai50.tds_carve_pct, 1, "%")} (100&times;)</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(c.ai65.tds_carve_pct, 1, "%")} (493&times;)</td>
+    </tr>
+    <tr>
+      <td><strong>Supercell Core Z&ge;45 False Carveout</strong></td>
+      <td class="num">23,151</td>
+      <td class="num">${fmtNum(c.naive.core_carve_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(c.cmd45.core_carve_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(c.ai50.core_carve_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(c.ai65.core_carve_pct, 1, "%")}</td>
+    </tr>`;
+  cltBody.innerHTML = siteHtml + summaryHtml;
+
+  // 4C Sim-to-Real Furuno & Ku-Band Table
+  const rx = D.day4.real_xband;
+  const f3 = rx.furuno_v3;
+  const f10 = rx.furuno_v10;
+  const kkf = rx.kuband_kfws;
+  const kkd = rx.kuband_kddc;
+  const simRows = [
+    ["Furuno v3 X-Band (7.8&deg;, 61 dBZ)", "PIA vs 0.28&middot;&Delta;&Phi;<sub>DP</sub> (r / RMSE)", `${f3.pia_vs_gamma_dphi_high_rho.zphi.pearson_r.toFixed(3)} / ${f3.pia_vs_gamma_dphi_high_rho.zphi.rmse_db.toFixed(2)} dB`, `<strong>${f3.pia_vs_gamma_dphi_high_rho.polar_attenuation_unet_zeroshot.pearson_r.toFixed(3)} / ${f3.pia_vs_gamma_dphi_high_rho.polar_attenuation_unet_zeroshot.rmse_db.toFixed(2)} dB</strong>`],
+    ["Furuno v3 X-Band (Z&ge;35, 11.5k gates)", "Agreement vs ZPHI (RMSE / Bias)", "Reference (0.00 dB)", `<strong>${f3.surviving_severe_z35_consistency.ai_vs_zphi_rmse_db.toFixed(2)} dB</strong> (${f3.surviving_severe_z35_consistency.ai_vs_zphi_bias_db.toFixed(2)} dB)`],
+    ["Furuno v3 Far-Side (K<sub>DP</sub>&ge;3)", "Mean Recovery Gain (&ge;40 Promoted)", `+${f3.far_side_behind_kdp3_recovery.mean_zphi_gain_db.toFixed(2)} dB (${f3.far_side_behind_kdp3_recovery.zphi_promoted_ge_40dbz_pct.toFixed(1)}%)`, `<strong>+${f3.far_side_behind_kdp3_recovery.mean_ai_gain_db.toFixed(2)} dB</strong> (${f3.far_side_behind_kdp3_recovery.ai_promoted_ge_40dbz_pct.toFixed(1)}%)`],
+    ["Furuno v3 &amp; v10 (0.5&deg; Clutter)", "Clear-Air FA (Z&ge;15 / Z&ge;40)", "0.000% / 0.000%", `<strong style="color:var(--ok);">${f3.physics_checks.clear_air_false_alarm_z40_pct.toFixed(3)}% / ${f10.physics_checks.clear_air_false_alarm_z40_pct.toFixed(3)}%</strong>`],
+    ["KFWS Ku-Band (13.6 GHz, 66.3% Blind)", "Surviving Severe RMSE / All Rec", `${kkf.classical_kuband_zphi.surviving_severe_z40.rmse_db.toFixed(2)} dB / ${kkf.classical_kuband_zphi.severe_blindzone_recovery.all_severe_recovered_ge_40dbz_pct.toFixed(1)}%`, `<strong>${kkf.zeroshot_xband_polar_unet_on_kuband.surviving_severe_z40.rmse_db.toFixed(2)} dB</strong> / ${kkf.zeroshot_xband_polar_unet_on_kuband.severe_blindzone_recovery.all_severe_recovered_ge_40dbz_pct.toFixed(1)}%`],
+    ["KDDC Ku-Band (13.6 GHz, 41.1% Blind)", "Surviving Severe RMSE / All Rec", `${kkd.classical_kuband_zphi.surviving_severe_z40.rmse_db.toFixed(2)} dB / ${kkd.classical_kuband_zphi.severe_blindzone_recovery.all_severe_recovered_ge_40dbz_pct.toFixed(1)}%`, `<strong>${kkd.zeroshot_xband_polar_unet_on_kuband.surviving_severe_z40.rmse_db.toFixed(2)} dB</strong> / ${kkd.zeroshot_xband_polar_unet_on_kuband.severe_blindzone_recovery.all_severe_recovered_ge_40dbz_pct.toFixed(1)}%`],
+  ];
+  document.getElementById("table_day4_sim2real").innerHTML = simRows.map(r => `
+    <tr>
+      <td><strong>${r[0]}</strong></td>
+      <td class="num">${r[1]}</td>
+      <td class="num">${r[2]}</td>
+      <td class="num">${r[3]}</td>
+    </tr>`).join("");
+
+  // 4D Edge Compute & Quantized Latency Table
+  document.getElementById("table_day4_edge").innerHTML = D.day4.edge_benchmarks.rows.map(r => {
+    const wStr = r.params_m > 0
+      ? `${fmtNum(r.weights_fp32_mb, 2)} / ${fmtNum(r.weights_fp16_mb, 2)} / ${fmtNum(r.weights_int8_mb, 2)} MB`
+      : "0 MB";
+    const fp32Gpu = r.cuda_fp32_ms != null ? `${r.cuda_fp32_ms.toFixed(2)} ms (${r.cuda_fp32_vram_mb?.toFixed(0) ?? "?"} MB)` : "—";
+    const fp16Gpu = r.cuda_fp16_ms != null ? `<strong>${r.cuda_fp16_ms.toFixed(2)} ms</strong> (${r.cuda_fp16_vram_mb?.toFixed(0) ?? "?"} MB)` : "—";
+    const bf16Gpu = r.cuda_bf16_ms != null ? `<strong>${r.cuda_bf16_ms.toFixed(2)} ms</strong>` : "—";
+    const onnxFp32 = r.onnx_cpu_fp32_ms != null ? `${r.onnx_cpu_fp32_ms.toFixed(1)} ms${r.onnx_fp32_mb != null ? ` (${r.onnx_fp32_mb.toFixed(2)} MB)` : ""}` : (r.kind.includes("Atten") ? "v1 cummax skip" : "—");
+    const onnxInt8 = r.onnx_cpu_int8_ms != null ? `<strong>${r.onnx_cpu_int8_ms.toFixed(1)} ms</strong>${r.onnx_int8_mb != null ? ` (${r.onnx_int8_mb.toFixed(2)} MB)` : ""}` : (r.kind.includes("Atten") ? "v2 ONNX native" : "—");
+    return `
+      <tr>
+        <td><strong>${r.name}</strong></td>
+        <td><code>${r.input_shape}</code></td>
+        <td class="num">${r.params_m > 0 ? `${r.params_m.toFixed(3)}M` : "0"}</td>
+        <td class="num">${r.gmacs >= 1 ? r.gmacs.toFixed(2) : r.gmacs.toFixed(3)}</td>
+        <td class="num">${wStr}</td>
+        <td class="num">${fp32Gpu}</td>
+        <td class="num" style="color:var(--ok);">${fp16Gpu}</td>
+        <td class="num" style="color:var(--ok);">${bf16Gpu}</td>
+        <td class="num">${fmtNum(r.cpu_fp32_ms, 1, " ms")}</td>
+        <td class="num">${onnxFp32}</td>
+        <td class="num">${onnxInt8}</td>
+      </tr>`;
+  }).join("");
+}
+
+function renderDay4V2Section() {
+  const v2 = D.day4.v2;
+  const card = document.getElementById("day4_v2_card");
+  if (!v2 || !v2.ready) {
+    card.classList.add("hidden-card");
+    return;
+  }
+  card.classList.remove("hidden-card");
+
+  // Update roadmap badge & description dynamically when v2 is complete
+  const chip = document.getElementById("v2_roadmap_chip");
+  if (chip) {
+    chip.textContent = "Done";
+    chip.className = "status-chip status-done";
+  }
+  const ts = v2.train_summary || {};
+  const lat = v2.latency_benchmark || {};
+  const tm = lat.timings_ms || {};
+  const kfwsKuRow = (v2.sweep_rows || []).find(r => r.site === "KFWS" && r.band === "ku");
+  const kddcKuRow = (v2.sweep_rows || []).find(r => r.site === "KDDC" && r.band === "ku");
+  const kfwsXRow = (v2.sweep_rows || []).find(r => r.site === "KFWS" && r.band === "x");
+  const f3v2 = v2.furuno_v3 || null;
+  const f3v2R = f3v2?.pia_vs_gamma_dphi_high_rho?.polar_attenuation_unet_v2_zeroshot?.pearson_r;
+  const f3v2Fa15 = f3v2?.physics_checks?.clear_air_false_alarm_z15_pct;
+
+  const roadmapDesc = document.getElementById("v2_roadmap_desc");
+  if (roadmapDesc) {
+    roadmapDesc.innerHTML =
+      `Completed frequency-conditioned Dual-Band (X+Ku) <code>PolarAttenuationUNetV2</code> (21-volume site-disjoint dataset, native ONNX FP32 <strong>${fmtNum(lat.onnx_fp32_mb, 2)} MB</strong> / INT8 <strong>${fmtNum(lat.onnx_int8_mb, 2)} MB</strong> at <strong>${fmtNum(tm.onnx_cpu_int8_ms, 1)} ms</strong> CPU, <strong>${fmtNum(tm.cuda_fp16_ms, 2)} ms</strong> FP16 GPU). ` +
+      `Breaks the Ku-band blind wall (<strong>${fmtNum(kfwsKuRow?.v2_ext_rec_pct, 1)}%</strong> KFWS &amp; <strong>${fmtNum(kddcKuRow?.v2_ext_rec_pct, 1)}%</strong> KDDC &lt;MDS recovery vs. 0.0% v1/ZPHI) while honestly documenting the specialist-vs-generalist tradeoff against X-band v1 in Section 4E.`;
+  }
+
+  document.getElementById("day4_v2_summary_text").innerHTML =
+    `Auto-detected <code>out/day4_v2/attenuation_v2_metrics.json</code>` +
+    (ts.best_epoch ? ` (best epoch <strong>${ts.best_epoch}</strong>` : "") +
+    (ts.train_elapsed_sec ? `, trained in <strong>${Number(ts.train_elapsed_sec).toFixed(0)} s</strong>` : "") +
+    (ts.best_epoch ? ")." : ".") +
+    ` Comparing frequency-conditioned Dual-Band <code>PolarAttenuationUNetV2</code> against specialist X-band v1 and classical ZPHI across X-Band (9.4 GHz) and Ku-Band (13.6 GHz). ` +
+    `<strong>Honest Specialist vs. Generalist Tradeoff:</strong> v2 unlocks Ku-band blind-zone recovery (<strong>0.0% &rarr; ${fmtNum(kfwsKuRow?.v2_ext_rec_pct, 1)}%</strong> KFWS, <strong>0.0% &rarr; ${fmtNum(kddcKuRow?.v2_ext_rec_pct, 1)}%</strong> KDDC) and native ONNX INT8 export (${fmtNum(lat.onnx_int8_mb, 2)} MB), ` +
+    `whereas single-band X-band v1 remains stronger on X-band KFWS blind recovery (<strong>75.3%</strong> vs. <strong>${fmtNum(kfwsXRow?.v2_ext_rec_pct, 1)}%</strong> v2) and real Furuno zero-shot transfer (v1 <strong>r = 0.910, 0.000% FA</strong>` +
+    (f3v2R != null ? ` vs. v2 r = ${Number(f3v2R).toFixed(3)}, ${fmtNum(f3v2Fa15, 1)}% Z&ge;15 clear-air FA` : "") +
+    `) — recommending specialist v1 for dedicated X-band radars and dual-band v2 when Ku-band recovery or ONNX-native deployment is required.`;
+
+  // Summary KPIs
+  const kpis = [];
+  const kfwsKu = (v2.sweep_rows || []).find(r => r.site === "KFWS" && r.band === "ku");
+  const kfwsX = (v2.sweep_rows || []).find(r => r.site === "KFWS" && r.band === "x");
+  if (kfwsKu && kfwsKu.v2_ext_rec_pct != null) {
+    kpis.push(`<div class="kpi ok"><div class="label">KFWS Ku-Band &lt;MDS Rec</div><div class="val">${kfwsKu.v2_ext_rec_pct.toFixed(1)}%</div><div class="sub">vs. 0.0% v1 zero-shot &amp; 0.0% ZPHI (${fmtNum(kfwsKu.v2_all_rec_pct, 1, "%")} total)</div></div>`);
+  }
+  if (kfwsX && kfwsX.v2_all_rec_pct != null) {
+    kpis.push(`<div class="kpi accent"><div class="label">KFWS X-Band All Severe</div><div class="val">${kfwsX.v2_all_rec_pct.toFixed(1)}%</div><div class="sub">Surv. RMSE ${fmtNum(kfwsX.v2_surv_rmse_db, 2, " dB")} (v1: ${fmtNum(kfwsX.v1_surv_rmse_db, 2, " dB")})</div></div>`);
+  }
+  if (tm.onnx_cpu_int8_ms != null) {
+    kpis.push(`<div class="kpi ok"><div class="label">v2 ONNX CPU INT8</div><div class="val">${Number(tm.onnx_cpu_int8_ms).toFixed(1)} ms</div><div class="sub">${lat.onnx_int8_mb != null ? `${Number(lat.onnx_int8_mb).toFixed(2)} MB quantized` : "ONNX-native monotonic head"}</div></div>`);
+  }
+  if (tm.cuda_fp16_ms != null) {
+    kpis.push(`<div class="kpi accent"><div class="label">v2 RTX 5070 FP16</div><div class="val">${Number(tm.cuda_fp16_ms).toFixed(2)} ms</div><div class="sub">Full 720&times;512 dual-band sweep</div></div>`);
+  }
+  document.getElementById("day4_v2_kpis").innerHTML = kpis.join("");
+
+  document.getElementById("table_day4_v2").innerHTML = (v2.sweep_rows || []).map(r => `
+    <tr>
+      <td><strong>${r.label}</strong></td>
+      <td class="num">${fmtNum(r.extinguished_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(r.zphi_surv_rmse_db, 2, " dB")}</td>
+      <td class="num">${fmtNum(r.v1_surv_rmse_db, 2, " dB")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(r.v2_surv_rmse_db, 2, " dB")}</td>
+      <td class="num">${fmtNum(r.v1_ext_rec_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--accent);font-weight:700;">${fmtNum(r.v2_ext_rec_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(r.v1_all_rec_pct, 1, "%")}</td>
+      <td class="num" style="color:var(--ok);font-weight:700;">${fmtNum(r.v2_all_rec_pct, 1, "%")}</td>
+      <td class="num">${fmtNum(r.v2_clear_fa40_pct, 3, "%")}</td>
+    </tr>`).join("");
+
+  const figsEl = document.getElementById("day4_v2_figs");
+  figsEl.innerHTML = (v2.figures || []).map(f => `
+    <figure class="fig-card" tabindex="0" role="button" aria-label="Click to enlarge figure">
+      <img src="${f.data_uri}" loading="lazy" alt="${f.title}" />
+      <figcaption class="primer-caption"><strong>${f.title}</strong> (<code>${f.filename}</code>)</figcaption>
+    </figure>`).join("");
+}
+
 function renderAll() {
   const fns = [
     ["renderKddcMap", renderKddcMap],
@@ -2614,6 +4512,10 @@ function renderAll() {
     ["renderDay3Patch", renderDay3Patch],
     ["renderDay3WfCal", renderDay3WfCal],
     ["renderDay3Ktlx", renderDay3Ktlx],
+    ["renderDay4AttCompare", renderDay4AttCompare],
+    ["renderDay4ClutterPareto", renderDay4ClutterPareto],
+    ["renderDay4BandStress", renderDay4BandStress],
+    ["renderDay4EdgeLatency", renderDay4EdgeLatency],
   ];
   for (const [name, fn] of fns) {
     try { fn(); } catch (err) { console.error("Plot render failed:", name, err); }
@@ -2623,6 +4525,8 @@ function renderAll() {
 // Init controls
 populateUsgsTable();
 populateDay2AttTable();
+populateDay4Tables();
+renderDay4V2Section();
 const volSelect = document.getElementById("volSelect");
 D.day3.volumes.forEach(v => {
   const opt = document.createElement("option");
@@ -2666,6 +4570,38 @@ document.querySelectorAll("[data-ktlx]").forEach(btn => {
     renderDay3Ktlx();
   });
 });
+document.querySelectorAll("[data-d4att]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-d4att]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentD4AttMetric = btn.dataset.d4att;
+    renderDay4AttCompare();
+  });
+});
+document.querySelectorAll("[data-d4pareto]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-d4pareto]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentD4ParetoView = btn.dataset.d4pareto;
+    renderDay4ClutterPareto();
+  });
+});
+document.querySelectorAll("[data-d4band]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-d4band]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentD4BandMetric = btn.dataset.d4band;
+    renderDay4BandStress();
+  });
+});
+document.querySelectorAll("[data-d4lat]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-d4lat]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentD4LatScale = btn.dataset.d4lat;
+    renderDay4EdgeLatency();
+  });
+});
 
 document.getElementById("themeToggle").addEventListener("click", () => {
   currentTheme = currentTheme === "light" ? "dark" : "light";
@@ -2676,7 +4612,7 @@ document.getElementById("themeToggle").addEventListener("click", () => {
 
 renderAll();
 
-// Click-to-enlarge Lightbox for overview figures (PNGs & inline SVGs)
+// Click-to-enlarge Lightbox for overview & Day 4 figures (WebP/PNGs & inline SVGs)
 (function initLightbox() {
   const overlay = document.getElementById("imgLightbox");
   const body = document.getElementById("lightboxBody");
@@ -2701,25 +4637,33 @@ renderAll();
     body.innerHTML = "";
   }
 
-  document.querySelectorAll(".primer-media").forEach(fig => {
+  document.querySelectorAll(".primer-media, .fig-card").forEach(fig => {
     fig.setAttribute("tabindex", "0");
     fig.setAttribute("role", "button");
     fig.setAttribute("aria-label", "Click to enlarge figure");
-    fig.addEventListener("click", () => openFigure(fig));
-    fig.addEventListener("keydown", e => {
-      if (e.key === "Enter" || e.key === " ") {
+  });
+
+  document.addEventListener("click", e => {
+    const fig = e.target.closest(".primer-media, .fig-card");
+    if (fig && !overlay.contains(fig)) openFigure(fig);
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && overlay.classList.contains("open")) {
+      closeLightbox();
+      return;
+    }
+    if (e.key === "Enter" || e.key === " ") {
+      const fig = document.activeElement && document.activeElement.closest(".primer-media, .fig-card");
+      if (fig && !overlay.contains(fig)) {
         e.preventDefault();
         openFigure(fig);
       }
-    });
+    }
   });
 
   closeBtn.addEventListener("click", closeLightbox);
   overlay.addEventListener("click", e => {
     if (e.target === overlay) closeLightbox();
-  });
-  document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && overlay.classList.contains("open")) closeLightbox();
   });
 })();
 </script>
@@ -2728,16 +4672,42 @@ renderAll();
 """
 
 
+def _sanitize_local_paths(obj: Any, root: Path = ROOT) -> Any:
+    """Strip absolute local machine prefixes so public GitHub Pages HTML never leaks /home/... paths."""
+    root_prefix = str(root).rstrip("/") + "/"
+    if isinstance(obj, dict):
+        return {k: _sanitize_local_paths(v, root) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_local_paths(v, root) for v in obj]
+    if isinstance(obj, str):
+        if obj.startswith(root_prefix):
+            return obj[len(root_prefix):]
+        if "/home/" in obj and root_prefix in obj:
+            return obj.replace(root_prefix, "")
+    return obj
+
+
 def main() -> None:
-    print("Building running Observatory Light HTML report for weather-radar-dsp...")
+    print("Building running Observatory Light HTML report (Days 1–4) for weather-radar-dsp...")
     data = build_report_data()
     ov_imgs = data.pop("overview_images")
-    json_blob = json.dumps(data, separators=(",", ":"))
+    d4_imgs = data.pop("day4_images")
+    data = _sanitize_local_paths(data, ROOT)
+    json_blob = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
     html = (
         HTML_TEMPLATE
         .replace("__IMG_REAL_VS_MOD__", ov_imgs["real_vs_modeled"])
         .replace("__IMG_USGS_PROOF__", ov_imgs["usgs_proof"])
         .replace("__IMG_VALIDATION__", ov_imgs["validation"])
+        .replace("__IMG_D4_KFWS_ATT_SHOWDOWN__", d4_imgs["kfws_att_showdown"])
+        .replace("__IMG_D4_KFWS_ATT_RADIAL__", d4_imgs["kfws_att_radial"])
+        .replace("__IMG_D4_KDDC_ATT_SHOWDOWN__", d4_imgs["kddc_att_showdown"])
+        .replace("__IMG_D4_KDDC_CLT_SHOWDOWN__", d4_imgs["kddc_clt_showdown"])
+        .replace("__IMG_D4_KDDC_CLT_PARETO__", d4_imgs["kddc_clt_pareto"])
+        .replace("__IMG_D4_FURUNO_V3__", d4_imgs["furuno_v3"])
+        .replace("__IMG_D4_FURUNO_V10__", d4_imgs["furuno_v10"])
+        .replace("__IMG_D4_KFWS_KUBAND__", d4_imgs["kfws_kuband"])
+        .replace("__IMG_D4_KDDC_KUBAND__", d4_imgs["kddc_kuband"])
         .replace("__REPORT_DATA_JSON__", json_blob)
     )
 
@@ -2752,7 +4722,8 @@ def main() -> None:
     (docs_path.parent / ".nojekyll").touch()
 
     size_mb = out_path.stat().st_size / (1024 * 1024)
-    print(f"Wrote {out_path} and {docs_path} ({size_mb:.2f} MB)")
+    v2_ready = data["day4"]["v2"]["ready"]
+    print(f"Wrote {out_path} and {docs_path} ({size_mb:.2f} MB; v2_autodetected={v2_ready})")
 
 
 if __name__ == "__main__":

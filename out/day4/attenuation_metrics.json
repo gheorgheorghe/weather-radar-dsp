@@ -1,0 +1,599 @@
+{
+  "train_summary": {
+    "checkpoint_path": "/home/gheorghe/.gemini/antigravity/scratch/weather-radar-dsp/out/day4/checkpoints/attenuation_polar_unet.pt",
+    "device_name": "NVIDIA GeForce RTX 5070 Laptop GPU",
+    "train_elapsed_sec": 854.4,
+    "peak_train_vram_mb": 2932.8,
+    "best_epoch": 71,
+    "best_val_metrics": {
+      "val_loss": 5.0966,
+      "val_surv_sev_rmse_db": 1.289,
+      "val_ext_sev_rmse_db": 14.021,
+      "val_ext_sev_rec40_pct": 21.3,
+      "val_ext_sev_within5_pct": 23.5,
+      "val_pia_ext_rmse_db": 17.674,
+      "val_clear_fa40_pct": 0.0
+    },
+    "train_config": {
+      "epochs": 75,
+      "batch_size": 16,
+      "lr": 0.0015,
+      "min_lr": 3e-05,
+      "weight_decay": 0.0001,
+      "base_ch": 32,
+      "dropout": 0.05,
+      "grad_clip_norm": 1.5,
+      "ema_decay": 0.99,
+      "seed": 42,
+      "use_amp": true,
+      "num_workers": 0
+    }
+  },
+  "eval_sweeps": {
+    "val": {
+      "klsx_quadstate_2021": {
+        "site": "KLSX",
+        "eval_lim_km": 120.0,
+        "zphi_baseline": {
+          "surviving_weather_z15": {
+            "count": 76490,
+            "finite_count": 76490,
+            "rmse_db": 1.35,
+            "mae_db": 1.09,
+            "bias_db": 1.01
+          },
+          "extinguished_weather_z15": {
+            "count": 30182,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 17415,
+            "finite_count": 17415,
+            "rmse_db": 1.5,
+            "mae_db": 1.17,
+            "bias_db": 0.99
+          },
+          "extinguished_severe_z40": {
+            "count": 3354,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 20769,
+            "finite_count": 17415,
+            "rmse_db": 1.5,
+            "mae_db": 1.17,
+            "bias_db": 0.99
+          },
+          "pia_h_surviving": {
+            "count": 76490,
+            "finite_count": 76490,
+            "rmse_db": 0.77,
+            "mae_db": 0.37,
+            "bias_db": 0.21
+          },
+          "pia_h_extinguished": {
+            "count": 30182,
+            "finite_count": 30182,
+            "rmse_db": 12.9,
+            "mae_db": 6.93,
+            "bias_db": -5.68
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 20769,
+            "extinguished_severe_gates": 3354,
+            "extinguished_pct": 16.1,
+            "all_severe_recovered_ge_40dbz_pct": 83.0,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 83.1,
+            "extinguished_within_5db_pct": 0.0
+          }
+        },
+        "polar_attenuation_unet": {
+          "surviving_weather_z15": {
+            "count": 76490,
+            "finite_count": 76490,
+            "rmse_db": 1.03,
+            "mae_db": 0.75,
+            "bias_db": 0.53
+          },
+          "extinguished_weather_z15": {
+            "count": 30182,
+            "finite_count": 30182,
+            "rmse_db": 11.1,
+            "mae_db": 9.13,
+            "bias_db": -5.75
+          },
+          "surviving_severe_z40": {
+            "count": 17415,
+            "finite_count": 17415,
+            "rmse_db": 1.28,
+            "mae_db": 0.94,
+            "bias_db": 0.62
+          },
+          "extinguished_severe_z40": {
+            "count": 3354,
+            "finite_count": 3354,
+            "rmse_db": 4.76,
+            "mae_db": 3.48,
+            "bias_db": -0.12
+          },
+          "all_severe_z40": {
+            "count": 20769,
+            "finite_count": 20769,
+            "rmse_db": 2.24,
+            "mae_db": 1.35,
+            "bias_db": 0.5
+          },
+          "pia_h_surviving": {
+            "count": 76490,
+            "finite_count": 76490,
+            "rmse_db": 3.18,
+            "mae_db": 1.74,
+            "bias_db": -0.03
+          },
+          "pia_h_extinguished": {
+            "count": 30182,
+            "finite_count": 30182,
+            "rmse_db": 25.09,
+            "mae_db": 19.71,
+            "bias_db": 19.61
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 20769,
+            "extinguished_severe_gates": 3354,
+            "extinguished_pct": 16.1,
+            "all_severe_recovered_ge_40dbz_pct": 96.9,
+            "extinguished_recovered_ge_40dbz_pct": 91.9,
+            "all_severe_within_5db_pct": 96.1,
+            "extinguished_within_5db_pct": 79.4
+          },
+          "physics_checks": {
+            "pia_monotonic_non_decreasing": true,
+            "mds_inequality_compliant_pct": 98.8,
+            "mds_mean_excess_db": 0.04,
+            "clear_air_gates": 177628,
+            "clear_air_false_alarm_z15_pct": 0.02,
+            "clear_air_false_alarm_z40_pct": 0.0
+          }
+        }
+      },
+      "klbb_matador_2023": {
+        "site": "KLBB",
+        "eval_lim_km": 120.0,
+        "zphi_baseline": {
+          "surviving_weather_z15": {
+            "count": 35653,
+            "finite_count": 35653,
+            "rmse_db": 1.43,
+            "mae_db": 1.19,
+            "bias_db": 1.15
+          },
+          "extinguished_weather_z15": {
+            "count": 398,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 1642,
+            "finite_count": 1642,
+            "rmse_db": 1.33,
+            "mae_db": 1.03,
+            "bias_db": 0.45
+          },
+          "extinguished_severe_z40": {
+            "count": 398,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 2040,
+            "finite_count": 1642,
+            "rmse_db": 1.33,
+            "mae_db": 1.03,
+            "bias_db": 0.45
+          },
+          "pia_h_surviving": {
+            "count": 35653,
+            "finite_count": 35653,
+            "rmse_db": 0.77,
+            "mae_db": 0.4,
+            "bias_db": 0.35
+          },
+          "pia_h_extinguished": {
+            "count": 398,
+            "finite_count": 398,
+            "rmse_db": 26.59,
+            "mae_db": 22.72,
+            "bias_db": -22.4
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 2040,
+            "extinguished_severe_gates": 398,
+            "extinguished_pct": 19.5,
+            "all_severe_recovered_ge_40dbz_pct": 80.1,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 80.2,
+            "extinguished_within_5db_pct": 0.0
+          }
+        },
+        "polar_attenuation_unet": {
+          "surviving_weather_z15": {
+            "count": 35653,
+            "finite_count": 35653,
+            "rmse_db": 1.07,
+            "mae_db": 0.79,
+            "bias_db": 0.61
+          },
+          "extinguished_weather_z15": {
+            "count": 398,
+            "finite_count": 398,
+            "rmse_db": 2.85,
+            "mae_db": 2.32,
+            "bias_db": -1.34
+          },
+          "surviving_severe_z40": {
+            "count": 1642,
+            "finite_count": 1642,
+            "rmse_db": 1.48,
+            "mae_db": 1.03,
+            "bias_db": -0.39
+          },
+          "extinguished_severe_z40": {
+            "count": 398,
+            "finite_count": 398,
+            "rmse_db": 2.85,
+            "mae_db": 2.32,
+            "bias_db": -1.34
+          },
+          "all_severe_z40": {
+            "count": 2040,
+            "finite_count": 2040,
+            "rmse_db": 1.83,
+            "mae_db": 1.28,
+            "bias_db": -0.58
+          },
+          "pia_h_surviving": {
+            "count": 35653,
+            "finite_count": 35653,
+            "rmse_db": 1.4,
+            "mae_db": 1.0,
+            "bias_db": 0.71
+          },
+          "pia_h_extinguished": {
+            "count": 398,
+            "finite_count": 398,
+            "rmse_db": 8.49,
+            "mae_db": 6.7,
+            "bias_db": -4.75
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 2040,
+            "extinguished_severe_gates": 398,
+            "extinguished_pct": 19.5,
+            "all_severe_recovered_ge_40dbz_pct": 98.5,
+            "extinguished_recovered_ge_40dbz_pct": 100.0,
+            "all_severe_within_5db_pct": 98.3,
+            "extinguished_within_5db_pct": 93.7
+          },
+          "physics_checks": {
+            "pia_monotonic_non_decreasing": true,
+            "mds_inequality_compliant_pct": 99.9,
+            "mds_mean_excess_db": 0.0,
+            "clear_air_gates": 104119,
+            "clear_air_false_alarm_z15_pct": 0.0,
+            "clear_air_false_alarm_z40_pct": 0.0
+          }
+        }
+      }
+    },
+    "test": {
+      "kfws_bowecho_2024": {
+        "site": "KFWS",
+        "eval_lim_km": 120.0,
+        "zphi_baseline": {
+          "surviving_weather_z15": {
+            "count": 76790,
+            "finite_count": 76790,
+            "rmse_db": 1.34,
+            "mae_db": 1.07,
+            "bias_db": 1.0
+          },
+          "extinguished_weather_z15": {
+            "count": 35736,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 29463,
+            "finite_count": 29463,
+            "rmse_db": 1.44,
+            "mae_db": 1.1,
+            "bias_db": 0.98
+          },
+          "extinguished_severe_z40": {
+            "count": 10955,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 40418,
+            "finite_count": 29463,
+            "rmse_db": 1.44,
+            "mae_db": 1.1,
+            "bias_db": 0.98
+          },
+          "pia_h_surviving": {
+            "count": 76790,
+            "finite_count": 76790,
+            "rmse_db": 0.76,
+            "mae_db": 0.33,
+            "bias_db": 0.2
+          },
+          "pia_h_extinguished": {
+            "count": 35736,
+            "finite_count": 35736,
+            "rmse_db": 23.86,
+            "mae_db": 14.03,
+            "bias_db": -12.76
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 40418,
+            "extinguished_severe_gates": 10955,
+            "extinguished_pct": 27.1,
+            "all_severe_recovered_ge_40dbz_pct": 72.3,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 72.2,
+            "extinguished_within_5db_pct": 0.0
+          }
+        },
+        "polar_attenuation_unet": {
+          "surviving_weather_z15": {
+            "count": 76790,
+            "finite_count": 76790,
+            "rmse_db": 1.04,
+            "mae_db": 0.75,
+            "bias_db": 0.54
+          },
+          "extinguished_weather_z15": {
+            "count": 35736,
+            "finite_count": 35736,
+            "rmse_db": 10.65,
+            "mae_db": 8.61,
+            "bias_db": -5.95
+          },
+          "surviving_severe_z40": {
+            "count": 29463,
+            "finite_count": 29463,
+            "rmse_db": 1.18,
+            "mae_db": 0.84,
+            "bias_db": 0.52
+          },
+          "extinguished_severe_z40": {
+            "count": 10955,
+            "finite_count": 10955,
+            "rmse_db": 8.4,
+            "mae_db": 6.9,
+            "bias_db": -6.83
+          },
+          "all_severe_z40": {
+            "count": 40418,
+            "finite_count": 40418,
+            "rmse_db": 4.49,
+            "mae_db": 2.48,
+            "bias_db": -1.47
+          },
+          "pia_h_surviving": {
+            "count": 76790,
+            "finite_count": 76790,
+            "rmse_db": 5.58,
+            "mae_db": 3.48,
+            "bias_db": 3.05
+          },
+          "pia_h_extinguished": {
+            "count": 35736,
+            "finite_count": 35736,
+            "rmse_db": 15.58,
+            "mae_db": 13.43,
+            "bias_db": 8.09
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 40418,
+            "extinguished_severe_gates": 10955,
+            "extinguished_pct": 27.1,
+            "all_severe_recovered_ge_40dbz_pct": 91.8,
+            "extinguished_recovered_ge_40dbz_pct": 75.3,
+            "all_severe_within_5db_pct": 83.5,
+            "extinguished_within_5db_pct": 40.5
+          },
+          "physics_checks": {
+            "pia_monotonic_non_decreasing": true,
+            "mds_inequality_compliant_pct": 99.9,
+            "mds_mean_excess_db": 0.0,
+            "clear_air_gates": 71536,
+            "clear_air_false_alarm_z15_pct": 3.25,
+            "clear_air_false_alarm_z40_pct": 0.0
+          }
+        },
+        "diagnostic_radial_az_deg": 53.8
+      },
+      "kddc_supercell_2016": {
+        "site": "KDDC",
+        "eval_lim_km": 100.0,
+        "zphi_baseline": {
+          "surviving_weather_z15": {
+            "count": 74983,
+            "finite_count": 74983,
+            "rmse_db": 1.65,
+            "mae_db": 1.28,
+            "bias_db": 0.92
+          },
+          "extinguished_weather_z15": {
+            "count": 17397,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "surviving_severe_z40": {
+            "count": 27309,
+            "finite_count": 27309,
+            "rmse_db": 1.71,
+            "mae_db": 1.34,
+            "bias_db": 1.02
+          },
+          "extinguished_severe_z40": {
+            "count": 5240,
+            "finite_count": 0,
+            "rmse_db": null,
+            "mae_db": null,
+            "bias_db": null
+          },
+          "all_severe_z40": {
+            "count": 32549,
+            "finite_count": 27309,
+            "rmse_db": 1.71,
+            "mae_db": 1.34,
+            "bias_db": 1.02
+          },
+          "pia_h_surviving": {
+            "count": 74983,
+            "finite_count": 74983,
+            "rmse_db": 1.28,
+            "mae_db": 0.87,
+            "bias_db": 0.11
+          },
+          "pia_h_extinguished": {
+            "count": 17397,
+            "finite_count": 17397,
+            "rmse_db": 18.14,
+            "mae_db": 10.0,
+            "bias_db": -8.69
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 32549,
+            "extinguished_severe_gates": 5240,
+            "extinguished_pct": 16.1,
+            "all_severe_recovered_ge_40dbz_pct": 82.9,
+            "extinguished_recovered_ge_40dbz_pct": 0.0,
+            "all_severe_within_5db_pct": 83.0,
+            "extinguished_within_5db_pct": 0.0
+          }
+        },
+        "polar_attenuation_unet": {
+          "surviving_weather_z15": {
+            "count": 74983,
+            "finite_count": 74983,
+            "rmse_db": 1.48,
+            "mae_db": 1.12,
+            "bias_db": 0.51
+          },
+          "extinguished_weather_z15": {
+            "count": 17397,
+            "finite_count": 17397,
+            "rmse_db": 15.8,
+            "mae_db": 10.79,
+            "bias_db": -7.28
+          },
+          "surviving_severe_z40": {
+            "count": 27309,
+            "finite_count": 27309,
+            "rmse_db": 1.57,
+            "mae_db": 1.2,
+            "bias_db": 0.74
+          },
+          "extinguished_severe_z40": {
+            "count": 5240,
+            "finite_count": 5240,
+            "rmse_db": 25.84,
+            "mae_db": 21.43,
+            "bias_db": -21.35
+          },
+          "all_severe_z40": {
+            "count": 32549,
+            "finite_count": 32549,
+            "rmse_db": 10.47,
+            "mae_db": 4.45,
+            "bias_db": -2.82
+          },
+          "pia_h_surviving": {
+            "count": 74983,
+            "finite_count": 74983,
+            "rmse_db": 2.76,
+            "mae_db": 1.91,
+            "bias_db": 0.44
+          },
+          "pia_h_extinguished": {
+            "count": 17397,
+            "finite_count": 17397,
+            "rmse_db": 14.98,
+            "mae_db": 9.06,
+            "bias_db": -3.25
+          },
+          "severe_blindzone_recovery": {
+            "total_severe_gates": 32549,
+            "extinguished_severe_gates": 5240,
+            "extinguished_pct": 16.1,
+            "all_severe_recovered_ge_40dbz_pct": 85.5,
+            "extinguished_recovered_ge_40dbz_pct": 19.5,
+            "all_severe_within_5db_pct": 85.5,
+            "extinguished_within_5db_pct": 14.0
+          },
+          "physics_checks": {
+            "pia_monotonic_non_decreasing": true,
+            "mds_inequality_compliant_pct": 99.5,
+            "mds_mean_excess_db": 0.02,
+            "clear_air_gates": 41264,
+            "clear_air_false_alarm_z15_pct": 3.85,
+            "clear_air_false_alarm_z40_pct": 0.0
+          }
+        }
+      }
+    }
+  },
+  "latency_benchmark": {
+    "sweep_shape": [
+      1,
+      7,
+      720,
+      512
+    ],
+    "device_name": "NVIDIA GeForce RTX 5070 Laptop GPU",
+    "complexity": {
+      "params": 3774844,
+      "params_millions": 3.775,
+      "weights_fp32_mb": 15.1,
+      "weights_fp16_mb": 7.55,
+      "weights_int8_mb": 3.77,
+      "gmacs_per_sweep": 105.9,
+      "gflops_per_sweep": 211.79
+    },
+    "timings_ms": {
+      "cuda_fp32_ms": 68.1,
+      "cuda_fp32_vram_mb": 731.5,
+      "cuda_fp16_ms": 58.25,
+      "cuda_fp16_vram_mb": 629.4,
+      "cuda_bf16_ms": 57.56,
+      "cpu_fp32_ms": 2090.2
+    },
+    "onnx_status": "skipped (UnsupportedOperatorError: Exporting the operator 'aten::cummax' to ONNX opset version 17 is not supported)"
+  },
+  "outputs": [
+    "out/day4/kfws_attenuation_ai_showdown.png",
+    "out/day4/kfws_attenuation_ai_radial.png",
+    "out/day4/kddc_attenuation_ai_showdown.png"
+  ]
+}
