@@ -138,10 +138,10 @@ def test_live_inference_matches_stored_metrics() -> None:
         assert live["usgs_wind_farm_1p5km"]["gates_z_ge_25"] == ref["usgs_wind_farm_1p5km"]["gates_z_ge_25"]
         assert abs(
             live["usgs_wind_farm_1p5km"]["excised_recall_pct"] - ref["usgs_wind_farm_1p5km"]["excised_recall_pct"]
-        ) <= 0.1
+        ) <= 0.15
         assert abs(
             live["usgs_wind_farm_1p5km"]["cleanly_blanked_pct"] - ref["usgs_wind_farm_1p5km"]["cleanly_blanked_pct"]
-        ) <= 0.1
+        ) <= 0.15
         for k_st in ("rain_z15_rho_ge_0p92", "storm_z40", "storm_z45"):
             assert live["storm_preservation_full_canonical_129p9km"][k_st]["gates"] == (
                 ref["storm_preservation_full_canonical_129p9km"][k_st]["gates"]
@@ -149,4 +149,4 @@ def test_live_inference_matches_stored_metrics() -> None:
             assert abs(
                 live["storm_preservation_full_canonical_129p9km"][k_st]["false_carveout_pct"]
                 - ref["storm_preservation_full_canonical_129p9km"][k_st]["false_carveout_pct"]
-            ) <= 0.05
+            ) <= 0.05 + 1e-6

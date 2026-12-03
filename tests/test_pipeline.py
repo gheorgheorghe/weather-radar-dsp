@@ -41,6 +41,7 @@ from weather_dsp.pipeline import (
     WSR88D_SWEEP_BUDGET_MS,
     PipelineConfig,
     WeatherRadarDSPPipeline,
+    compute_nonclutter_weather_support,
 )
 
 
@@ -301,3 +302,144 @@ def test_day5_pipeline_artifacts_and_metrics_manifest() -> None:
     for bkey, bm in m["combined_throughput_vs_4000ms_wsr88d"].items():
         assert bm["combined_2stage_model_ms"] < WSR88D_SWEEP_BUDGET_MS, f"{bkey} exceeded 4000 ms budget"
         assert bm["speedup_vs_4000ms_wsr88d_xrt"] > 1.0
+
+
+def test_neighbor_support_gate_blanks_clear_air_and_preserves_embedded_storm() -> None:
+    """Verify Stage 1 non-clutter weather-support gate blanks clear-air mega-clusters & preserves embedded storms."""
+    assert PipelineConfig().use_neighbor_support_gate is True
+
+    n_rays, n_gates = 128, 128
+    az = np.linspace(0.0, 360.0, n_rays, endpoint=False, dtype=np.float32)
+    rng = (2.125 + 0.25 * np.arange(n_gates, dtype=np.float32))
+    theta = np.deg2rad(az)[:, None]
+    x_km = (rng[None, :] * np.sin(theta)).astype(np.float32)
+    y_km = (rng[None, :] * np.cos(theta)).astype(np.float32)
+
+    z_data = np.full((n_rays, n_gates), np.nan, dtype=np.float32)
+    rho_data = np.full((n_rays, n_gates), np.nan, dtype=np.float32)
+    vel_data = np.full((n_rays, n_gates), np.nan, dtype=np.float32)
+    zdr_data = np.full((n_rays, n_gates), np.nan, dtype=np.float32)
+    phi_data = np.full((n_rays, n_gates), np.nan, dtype=np.float32)
+
+    # 1. Isolated clear-air mega-cluster (28 rays x 32 gates) surrounded by clear air
+    mega_mask = np.zeros((n_rays, n_gates), dtype=bool)
+    mega_mask[44:72, 40:72] = True
+    z_data[mega_mask] = 48.0
+    rho_data[mega_mask] = 0.65
+    vel_data[mega_mask] = 0.2
+    zdr_data[mega_mask] = -1.5
+    phi_data[mega_mask] = 120.0
+
+    # 2. Storm-embedded wind farm straddling the 0/360 azimuth wrap seam
+    storm_mask = np.zeros((n_rays, n_gates), dtype=bool)
+    storm_rays = np.r_[0:18, n_rays - 18 : n_rays]
+    storm_mask[np.ix_(storm_rays, np.arange(75, 115))] = True
+    z_data[storm_mask] = 36.0
+    rho_data[storm_mask] = 0.97
+    vel_data[storm_mask] = 14.0
+    zdr_data[storm_mask] = 1.2
+    phi_data[storm_mask] = 45.0
+
+    emb_mask = np.zeros((n_rays, n_gates), dtype=bool)
+    emb_rays = np.r_[0:5, n_rays - 5 : n_rays]
+    emb_mask[np.ix_(emb_rays, np.arange(88, 102))] = True
+    z_data[emb_mask] = 54.0
+    rho_data[emb_mask] = 0.60
+    vel_data[emb_mask] = 0.5
+    zdr_data[emb_mask] = -2.0
+    phi_data[emb_mask] = 140.0
+
+    valid = np.isfinite(z_data)
+    sweep = DualPolSweep(
+        site="SYNTH",
+        timestamp="2026-01-01T00:00:00Z",
+        elevation_deg=0.5,
+        azimuth_deg=az,
+        range_km=rng,
+        x_km=x_km,
+        y_km=y_km,
+        reflectivity=np.ma.masked_array(z_data, mask=~valid),
+        velocity=np.ma.masked_array(vel_data, mask=~valid),
+        zdr=np.ma.masked_array(zdr_data, mask=~valid),
+        rho_hv=np.ma.masked_array(rho_data, mask=~valid),
+        phi_dp=np.ma.masked_array(phi_data, mask=~valid),
+    )
+
+    clut_true = mega_mask | emb_mask
+    support = compute_nonclutter_weather_support(sweep.reflectivity, clut_true, sweep.rho_hv)
+    assert float(support[mega_mask].max()) < 0.05, "Clear-air mega-cluster must have near-zero weather support"
+    assert float(support[emb_mask].min()) > 0.60, "Storm-embedded wind farm across 0/360 seam must retain high support"
+
+    # Simulate neural weather_behind falsely firing (0.95) on BOTH clear-air mega-cluster and embedded farm
+    pipe = WeatherRadarDSPPipeline(PipelineConfig(backend="torch_cpu", use_neighbor_support_gate=True))
+    fake_clut_prob = np.where(clut_true, 0.98, 0.01).astype(np.float32)
+    fake_wx_prob = np.where(clut_true, 0.95, 0.0).astype(np.float32)
+    fake_z_inp = np.where(mega_mask, 26.5, np.where(emb_mask, 35.5, 0.0)).astype(np.float32)
+    pipe._infer_clutter_raw = lambda _feats: (fake_clut_prob, fake_wx_prob, fake_z_inp, 0.1)  # type: ignore[method-assign]
+
+    # Gate OFF -> clear-air mega-cluster suffers phantom over-inpainting
+    s1_off = pipe.run_stage1_clutter(sweep, use_neighbor_support_gate=False)
+    assert int(np.sum(mega_mask & s1_off.clutter_result.inpainted_mask)) == int(np.sum(mega_mask))
+
+    # Gate ON (default) -> 0 phantom inpainted gates on mega-cluster, 100% embedded-storm inpainting preserved!
+    s1_on = pipe.run_stage1_clutter(sweep)
+    res_on = s1_on.clutter_result
+    assert int(np.sum(mega_mask & res_on.clutter_mask)) == int(np.sum(mega_mask))
+    assert int(np.sum(mega_mask & res_on.inpainted_mask)) == 0
+    assert bool(np.all(np.ma.getmaskarray(res_on.z_inpainted_dbz)[mega_mask]))
+
+    assert int(np.sum(emb_mask & res_on.clutter_mask)) == int(np.sum(emb_mask))
+    assert int(np.sum(emb_mask & res_on.inpainted_mask)) == int(np.sum(emb_mask))
+    assert np.allclose(np.ma.filled(res_on.z_inpainted_dbz, np.nan)[emb_mask], 35.5, atol=1e-4)
+
+
+def test_neighbor_support_gate_real_kdyx_and_kddc_wf5() -> None:
+    """Verify default neighbor-support gate cures blind KDYX 4.7% over-inpainting while preserving KDDC WF5."""
+    from run_blind_kdyx_validation import (
+        DEFAULT_RAW_PATH,
+        DEFAULT_TURBINE_CACHE,
+        build_usgs_objective_masks,
+        evaluate_kdyx_result,
+        fetch_kdyx_usgs_turbines,
+        load_kdyx_standardized_sweep,
+    )
+
+    kddc_path = ROOT / "data" / "processed" / "sweeps" / "test" / "kddc_supercell_2016.npz"
+    if not (DEFAULT_RAW_PATH.exists() and DEFAULT_TURBINE_CACHE.exists() and kddc_path.exists()):
+        pytest.skip("Real KDYX/KDDC archives or USGS turbine cache not present")
+
+    pipe = WeatherRadarDSPPipeline(
+        PipelineConfig(backend=_active_torch_backend(), ort_intra_op_threads=2, use_neighbor_support_gate=True)
+    )
+
+    # 1. Blind KDYX: 100.0% excised AND 100.0% cleanly blanked (0 phantom echoes!)
+    kdyx, kdyx_meta = load_kdyx_standardized_sweep(DEFAULT_RAW_PATH)
+    turbines = fetch_kdyx_usgs_turbines(DEFAULT_TURBINE_CACHE, kdyx_meta["lat_deg"], kdyx_meta["lon_deg"])
+    kdyx_masks = build_usgs_objective_masks(kdyx, turbines)
+
+    s1_kdyx_off = pipe.run_stage1_clutter(kdyx, use_neighbor_support_gate=False)
+    s1_kdyx_on = pipe.run_stage1_clutter(kdyx, use_neighbor_support_gate=True)
+    ev_off = evaluate_kdyx_result(kdyx, s1_kdyx_off.clutter_result, kdyx_masks, turbines)
+    ev_on = evaluate_kdyx_result(kdyx, s1_kdyx_on.clutter_result, kdyx_masks, turbines)
+
+    assert ev_off["usgs_wind_farm_1p5km"]["excised_recall_pct"] == 100.0
+    assert ev_off["usgs_wind_farm_1p5km"]["inpainted_instead_of_blanked_gates"] > 0
+
+    assert ev_on["usgs_wind_farm_1p5km"]["excised_recall_pct"] == 100.0
+    assert ev_on["usgs_wind_farm_1p5km"]["cleanly_blanked_pct"] == 100.0
+    assert ev_on["usgs_wind_farm_1p5km"]["inpainted_instead_of_blanked_gates"] == 0
+    assert ev_on["usgs_wind_farm_1p5km"]["residual_max_z_after_inpainting_dbz"] is None
+
+    # 2. Real KDDC: WF5 Bucklin SE embedded storm inpainting stays completely intact
+    kddc = load_standardized_sweep(kddc_path)
+    s1_kddc_off = pipe.run_stage1_clutter(kddc, use_neighbor_support_gate=False)
+    s1_kddc_on = pipe.run_stage1_clutter(kddc, use_neighbor_support_gate=True)
+    ev_kddc_off = evaluate_kddc_clutter_baseline(kddc, s1_kddc_off.clutter_result, lim_km=100.0)
+    ev_kddc_on = evaluate_kddc_clutter_baseline(kddc, s1_kddc_on.clutter_result, lim_km=100.0)
+
+    wf5_off = ev_kddc_off["wind_farms_by_site"]["WF5_Bucklin_SE_Embedded"]
+    wf5_on = ev_kddc_on["wind_farms_by_site"]["WF5_Bucklin_SE_Embedded"]
+    assert wf5_on["excised_pct"] == 100.0
+    assert wf5_on["cleanly_blanked_pct"] == wf5_off["cleanly_blanked_pct"]
+    assert wf5_on["cleanly_blanked_pct"] < 80.0, "WF5 embedded storm gates must remain neural-inpainted, not blanked"
+    assert ev_kddc_on["supercell_preservation"]["low_rho_hail_tds_false_carveout_pct"] <= 0.5

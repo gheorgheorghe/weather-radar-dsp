@@ -62,9 +62,23 @@ Measured on **NVIDIA GeForce RTX 5070 Laptop GPU** (`cu128`) and local CPU (`OMP
 
 | Model | Params / GMACs | RTX 5070 BF16 / FP16 | Peak FP16 VRAM | ONNX CPU FP32 | ONNX CPU INT8 | ONNX Footprint (FP32 / INT8) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`PolarAttenuationUNet` v1** (X-Band) | `3.775M` / `105.90` | `57.6 ms` / `58.3 ms` | `629.4 MB` | *skipped (`aten::cummax`)* | *see v2 ONNX-native* | `15.10 MB` / `3.77 MB` (weights) |
+| **`PolarAttenuationUNet` v1** (X-Band) | `3.775M` / `105.90` | `57.6 ms` / `58.3 ms` | `629.4 MB` | `1,412.0 ms` *(Day 5 Hillis–Steele)* | `1,121.9 ms` (`3.57× RT`) | `16.92 MB` / `5.61 MB` |
 | **`PolarAttenuationUNetV2`** (X+Ku Dual-Band) | `3.819M` / `106.44` | `59.7 ms` / `58.9 ms` | `644.4 MB` | **`700.2 ms`** | **`826.6 ms`** | **`17.12 MB` / `5.71 MB`** |
 | **`PolarClutterUNet`** (Wind-Farm Excision) | `3.774M` / `105.57` | `56.5 ms` / `56.9 ms` | `608.0 MB` | **`572.2 ms`** | **`623.0 ms`** | **`15.41 MB` / `4.32 MB`** |
+
+### 5. Day 5 — End-to-End 2-Stage Pipeline & Blind Second-Site `KDYX` Validation
+
+Unified production inference in `WeatherRadarDSPPipeline` (`src/weather_dsp/pipeline.py`) couples **Stage 1 (`PolarClutterUNet`) → Stage 2 (band-routed `v1` X-band / `v2` Ku-band)** with zero-retraining opset-17 ONNX FP32/INT8 exports (`Hillis–Steele` prefix-max `cummax` diff = `0.0`, `4.2×10⁻⁵ dB` surviving FP32 parity, `0.071 dB` INT8 MAE) and strict physics guardrails (`out/day5_pipeline/pipeline_metrics.json`, `out/day5_blind_kdyx/kdyx_blind_metrics.json`):
+
+- **Combined 2-Stage Real-Time Throughput (`720 × 512` vs. `4,000 ms` WSR-88D sweep budget):**
+  - **GPU BF16 / FP16 (RTX 5070 Laptop):** **`112.2 ms`** (`35.65× RT` X-band `v1` BF16) / **`111.3 ms`** (`35.96× RT` X-band FP16) / **`111.1 ms`** (`36.01× RT` Ku-band `v2` BF16), peak VRAM `669.8–672.7 MB`.
+  - **Edge CPU ONNX INT8 (`OMP_NUM_THREADS=2`, 0 VRAM):** **`2,095 ms`** (**`1.91× RT`**) in **`9.93 MB`** combined (`4.32 MB` Stage 1 + `5.61 MB` Stage 2 `v1`; Ku-band `v2`: `2,118 ms` = `1.89× RT` in `10.03 MB`).
+- **Coupled `KDDC` Wind-Farm + X-Band Attenuation Cascade:**
+  - Un-excised Stage 2 alone turns turbine backscatter spikes into severe downrange phantom attenuation (`10.54 dB` mean spurious PIA, **`94.03%`** downrange clear-air false echoes `Z≥15 dBZ`).
+  - Full 2-stage cascade achieves **`98.9%`** wind-farm suppression (`0.1%` TDS false carveout vs. `7.7%` Classical Fuzzy CMD), slashing downrange phantom PIA by **`-83.0%`** (`10.54 → 1.79 dB`; **`-83.4%`**, `1.75 dB` with default neighbor-support gate) and downrange phantom echoes **`94.03% → 0.00%`**, while preserving `1.87 dB` surviving severe RMSE and `22.8%` below-MDS blind-zone recovery (`≥40 dBZ`).
+- **Blind Zero-Shot Second-Site `KDYX` (Sweetwater/Roscoe, TX — `2,064` Real USGS Turbines `≤100 km`, `32` Wind Farms):**
+  - Strictly disjoint unseen NEXRAD site (`1,935` USGS-colocated turbine gates `Z≥25 dBZ`): zero-shot `PolarClutterUNet` (`t=0.50`) achieves **`100.0%` (`1,935/1,935`)** excision recall (vs. `95.6%` Fuzzy CMD `t=0.45` leaving `64.0 dBZ` and `84.5%` Naive `ρ_hv < 0.88` leaving `68.5 dBZ`; `100.0%` vs. `28.0%` on high-`ρ_hv` Hackberry) with **`0.00%`** false carveout on the ESE convective storm (`Z≥40`, `Z≥45`, and all `1,946` ESE rain gates `Z≥15, ρ_hv≥0.92`).
+  - **Failure Mode Found & Closed:** On ultra-dense Texas mega-clusters, the raw neural `weather_behind` head over-inpainted `90/1,935` (`4.7%`) clear-air turbine gates (`95.3%` cleanly blanked, up to `28.2 dBZ` phantom echoes). Adding the non-clutter meteorological neighbor-support gate (`use_neighbor_support_gate=True`, default in `WeatherRadarDSPPipeline`) cures this to **`100.0%` (`1,935/1,935`) clean blanking (`0` phantom echoes)** while keeping `KDDC WF5 Bucklin SE` embedded-storm inpainting (`48/48` gates) 100% intact (`KDDC` real sweep clean blanking `89.8% → 92.6%`). *(Caveat: `KDYX20240502_003030_V06` has `0` low-`ρ_hv` hail/TDS gates inside 130 km, so TDS preservation remains anchored on held-out `KDDC`.)*
 
 ---
 
@@ -101,11 +115,15 @@ OMP_NUM_THREADS=2 .venv/bin/python scripts/run_real_xband_eval.py
 OMP_NUM_THREADS=2 .venv/bin/python scripts/build_v2_dataset.py
 OMP_NUM_THREADS=2 .venv/bin/python scripts/train_attenuation_v2.py
 
+# Day 5: Unified 2-stage E2E pipeline (ONNX v1 parity, coupled KDDC cascade, Furuno E2E) & blind KDYX validation
+OMP_NUM_THREADS=2 .venv/bin/python scripts/run_end_to_end_pipeline.py
+OMP_NUM_THREADS=2 .venv/bin/python scripts/run_blind_kdyx_validation.py
+
 # Week 4 Interactive Showcase & Full Engineering Report (mirrored to docs/ for GitHub Pages)
 OMP_NUM_THREADS=2 .venv/bin/python scripts/build_showcase.py   # -> docs/showcase.html
 OMP_NUM_THREADS=2 .venv/bin/python scripts/build_report.py     # -> out/report.html & docs/index.html
 
-# Complete automated test suite (Days 1–4, v2, Real X/Ku, Showcase, Report)
+# Complete automated test suite (Days 1–5, v2, Real X/Ku, E2E Pipeline, Blind KDYX, Showcase, Report)
 OMP_NUM_THREADS=2 .venv/bin/pytest -v tests/
 ```
 
@@ -119,4 +137,6 @@ OMP_NUM_THREADS=2 .venv/bin/pytest -v tests/
 - `out/day4/` — `PolarAttenuationUNet` v1 & `PolarClutterUNet` checkpoints, ONNX FP32/INT8 exports, showdown figures, `attenuation_metrics.json`, `clutter_metrics.json`.
 - `out/day4_real_xband/` — Real Japanese Furuno X-band (`v3`/`v10`) & Ku-band (`KFWS`/`KDDC`) validation figures and `real_xband_metrics.json` (including `multiband_v2`).
 - `out/day4_v2/` — Dual-Band X+Ku `PolarAttenuationUNetV2` checkpoint, ONNX FP32/INT8 exports (`17.12 MB` / `5.71 MB`), v1-vs-v2 ablation figures, `attenuation_v2_metrics.json`.
+- `out/day5_pipeline/` — End-to-end 2-stage cascade verification (`kddc_e2e_cascade.png`, `pipeline_metrics.json`), specialist v1 ONNX FP32/INT8 parity, and combined GPU/CPU throughput benchmarks.
+- `out/day5_blind_kdyx/` — Blind zero-shot second-site `KDYX` Texas wind-farm validation against `2,064` real USGS USWTDB turbines (`kdyx_blind_generalization.png`, `kdyx_blind_metrics.json`).
 - `docs/showcase.html` & `docs/index.html` (`out/report.html`) — Self-contained interactive HTML deliverables published to GitHub Pages.

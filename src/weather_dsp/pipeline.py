@@ -35,6 +35,7 @@ import time
 from typing import Any, Literal
 
 import numpy as np
+from scipy.ndimage import gaussian_filter
 import torch
 
 from weather_dsp.attenuation_baselines import AttenuationRecoveryResult, zphi_recovery
@@ -42,6 +43,7 @@ from weather_dsp.clutter_baselines import (
     ClutterExcisionResult,
     DualPolTextures,
     FuzzyClutterConfig,
+    _pad_polar,
     extract_dualpol_textures,
     inpaint_clutter_polar,
 )
@@ -245,6 +247,63 @@ def build_v2_attenuation_inputs_from_obs(
     return inputs, mds_curve, zphi_res
 
 
+def compute_nonclutter_weather_support(
+    z_dbz: np.ma.MaskedArray,
+    clutter_mask: np.ndarray,
+    rho_hv: np.ma.MaskedArray | None = None,
+    sigma_az: float = 6.0,
+    sigma_range: float = 10.0,
+    min_neighbor_z_dbz: float = 15.0,
+    min_neighbor_rho_hv: float = 0.88,
+    min_nonclutter_weight: float = 0.05,
+) -> np.ndarray:
+    """Compute local non-clutter meteorological weather support in `[0, 1]` on a polar grid.
+
+    Measures the Gaussian-weighted fraction of surrounding *non-clutter* gates containing
+    verifiable meteorological precipitation (`Z >= min_neighbor_z_dbz`, and
+    `rho_hv >= min_neighbor_rho_hv` wherever `rho_hv` is valid). Normalizing by the local
+    non-clutter density (`w_nc`) preserves support across wide storm-embedded wind farms
+    (e.g., `KDDC WF5 Bucklin SE`) while driving support near zero inside isolated clear-air
+    mega-clusters (e.g., `KDYX` Sweetwater/Roscoe, TX) regardless of cluster size.
+    """
+    z_orig_mask = np.ma.getmaskarray(z_dbz)
+    z_fill = np.ma.filled(z_dbz, np.nan).astype(np.float32)
+    non_clut = ~np.asarray(clutter_mask, dtype=bool)
+
+    surv_met = (~z_orig_mask) & non_clut & np.isfinite(z_fill) & (z_fill >= float(min_neighbor_z_dbz))
+    if rho_hv is not None:
+        rho_mask = np.ma.getmaskarray(rho_hv)
+        rho_fill = np.ma.filled(rho_hv, np.nan).astype(np.float32)
+        rho_ok = rho_mask | (~np.isfinite(rho_fill)) | (rho_fill >= float(min_neighbor_rho_hv))
+        surv_met = surv_met & rho_ok
+
+    pad_az = int(np.ceil(3.0 * float(sigma_az)))
+    pad_rng = int(np.ceil(3.0 * float(sigma_range)))
+
+    w_met = gaussian_filter(
+        _pad_polar(surv_met.astype(np.float32), pad_az, pad_rng),
+        sigma=(float(sigma_az), float(sigma_range)),
+        mode="nearest",
+    )
+    w_nc = gaussian_filter(
+        _pad_polar(non_clut.astype(np.float32), pad_az, pad_rng),
+        sigma=(float(sigma_az), float(sigma_range)),
+        mode="nearest",
+    )
+
+    sl_az = slice(pad_az, pad_az + z_fill.shape[0])
+    sl_rng = slice(pad_rng, pad_rng + z_fill.shape[1])
+    w_met_crop = w_met[sl_az, sl_rng]
+    w_nc_crop = w_nc[sl_az, sl_rng]
+
+    support = np.where(
+        w_nc_crop >= float(min_nonclutter_weight),
+        w_met_crop / np.maximum(w_nc_crop, np.float32(1e-6)),
+        np.float32(0.0),
+    )
+    return np.clip(support, 0.0, 1.0).astype(np.float32)
+
+
 def apply_clutter_excision_to_sweep(
     sweep: DualPolSweep,
     clutter_res: ClutterExcisionResult,
@@ -335,6 +394,12 @@ class PipelineConfig:
     clutter_threshold: float = 0.50
     weather_behind_threshold: float = 0.50
     use_neural_inpaint: bool = True
+    use_neighbor_support_gate: bool = True
+    neighbor_support_min_fraction: float = 0.25
+    neighbor_support_sigma_az: float = 6.0
+    neighbor_support_sigma_range: float = 10.0
+    neighbor_support_min_z_dbz: float = 15.0
+    neighbor_support_min_rho_hv: float = 0.88
     enable_clutter_stage: bool = True
     enforce_physics_guardrails: bool = True
     ort_intra_op_threads: int = 2
@@ -604,6 +669,7 @@ class WeatherRadarDSPPipeline:
         clutter_threshold: float | None = None,
         weather_behind_threshold: float | None = None,
         use_neural_inpaint: bool | None = None,
+        use_neighbor_support_gate: bool | None = None,
         textures: DualPolTextures | None = None,
     ) -> PipelineStage1Output:
         """Execute Stage 1 wind-farm clutter excision & embedded-storm inpainting."""
@@ -614,6 +680,11 @@ class WeatherRadarDSPPipeline:
             else float(weather_behind_threshold)
         )
         neural_inp = self.config.use_neural_inpaint if use_neural_inpaint is None else bool(use_neural_inpaint)
+        support_gate = (
+            self.config.use_neighbor_support_gate
+            if use_neighbor_support_gate is None
+            else bool(use_neighbor_support_gate)
+        )
 
         t_all = time.perf_counter()
         t_feat = time.perf_counter()
@@ -633,6 +704,19 @@ class WeatherRadarDSPPipeline:
 
         if neural_inp:
             inpainted_mask = clutter_mask & (wx_prob >= wx_thr) & (z_inp_net >= 12.0)
+            if support_gate and np.any(inpainted_mask):
+                wx_support = compute_nonclutter_weather_support(
+                    z_dbz=sweep.reflectivity,
+                    clutter_mask=clutter_mask,
+                    rho_hv=sweep.rho_hv,
+                    sigma_az=self.config.neighbor_support_sigma_az,
+                    sigma_range=self.config.neighbor_support_sigma_range,
+                    min_neighbor_z_dbz=self.config.neighbor_support_min_z_dbz,
+                    min_neighbor_rho_hv=self.config.neighbor_support_min_rho_hv,
+                )
+                inpainted_mask = inpainted_mask & (
+                    wx_support >= float(self.config.neighbor_support_min_fraction)
+                )
             z_out = z_fill.copy()
             z_out[inpainted_mask] = z_inp_net[inpainted_mask]
             out_mask = z_mask | (clutter_mask & (~inpainted_mask))
@@ -894,6 +978,7 @@ class WeatherRadarDSPPipeline:
         model_choice: ModelChoice | None = None,
         clutter_threshold: float | None = None,
         enable_clutter_stage: bool | None = None,
+        use_neighbor_support_gate: bool | None = None,
         gamma_h_db_per_deg: float | None = None,
         mds_curve_dbz: np.ndarray | None = None,
         is_delta_phi: bool = False,
@@ -912,9 +997,18 @@ class WeatherRadarDSPPipeline:
 
         t_e2e = time.perf_counter()
         use_s1 = self.config.enable_clutter_stage if enable_clutter_stage is None else bool(enable_clutter_stage)
+        support_gate = (
+            self.config.use_neighbor_support_gate
+            if use_neighbor_support_gate is None
+            else bool(use_neighbor_support_gate)
+        )
 
         if use_s1:
-            s1 = self.run_stage1_clutter(sweep, clutter_threshold=clutter_threshold)
+            s1 = self.run_stage1_clutter(
+                sweep,
+                clutter_threshold=clutter_threshold,
+                use_neighbor_support_gate=support_gate,
+            )
             sweep_for_s2 = s1.cleaned_sweep
         else:
             s1 = None
@@ -957,6 +1051,7 @@ class WeatherRadarDSPPipeline:
             metadata={
                 "clutter_stage_enabled": use_s1,
                 "clutter_threshold": self.config.clutter_threshold if clutter_threshold is None else clutter_threshold,
+                "use_neighbor_support_gate": support_gate,
             },
         )
 
@@ -967,6 +1062,7 @@ class WeatherRadarDSPPipeline:
         model_choice: ModelChoice | None = None,
         clutter_threshold: float | None = None,
         enable_clutter_stage: bool | None = None,
+        use_neighbor_support_gate: bool | None = None,
         gamma_h_db_per_deg: float = X_BAND_GAMMA_H_NOMINAL,
     ) -> PipelineResult:
         """Run full 2-stage pipeline end-to-end on a real hardware Furuno X-band archive."""
@@ -974,13 +1070,22 @@ class WeatherRadarDSPPipeline:
         t_e2e = time.perf_counter()
 
         use_s1 = self.config.enable_clutter_stage if enable_clutter_stage is None else bool(enable_clutter_stage)
+        support_gate = (
+            self.config.use_neighbor_support_gate
+            if use_neighbor_support_gate is None
+            else bool(use_neighbor_support_gate)
+        )
         band_params, _ = _resolve_band(band)
         choice_eff: ModelChoice = self.config.model_choice if model_choice is None else model_choice
         which = self.resolve_attenuation_model(band, choice_eff)
 
         if use_s1:
             dp_sweep = furuno_to_dualpol_sweep(furuno)
-            s1 = self.run_stage1_clutter(dp_sweep, clutter_threshold=clutter_threshold)
+            s1 = self.run_stage1_clutter(
+                dp_sweep,
+                clutter_threshold=clutter_threshold,
+                use_neighbor_support_gate=support_gate,
+            )
             clut = s1.clutter_result.clutter_mask
             inp = s1.clutter_result.inpainted_mask
             blank = clut & (~inp)
@@ -1127,6 +1232,7 @@ class WeatherRadarDSPPipeline:
                 "valid_echo_gates_after_s1": int(np.sum(furuno_clean.valid_mask & furuno.in_radar_range[None, :])),
                 "clutter_excised_gates": int(np.sum(s1.clutter_result.clutter_mask)) if s1 is not None else 0,
                 "clutter_inpainted_gates": int(np.sum(s1.clutter_result.inpainted_mask)) if s1 is not None else 0,
+                "use_neighbor_support_gate": support_gate,
                 "furuno_sweep": furuno,
             },
         )
