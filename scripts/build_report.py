@@ -2777,6 +2777,22 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
 
     <div class="card">
+      <h3>Project Explainer Video (1080p Captions-Only Walkthrough)</h3>
+      <p class="desc">
+        Watch how weather radar dBZ maps are physically measured and digitally processed, how to read <code>dBZ</code> vs. <code>Z<sub>obs</sub></code> vs. <code>&rho;<sub>hv</sub></code>, and how our AI+Physics pipeline improves attenuation recovery, Furuno X/Ku-band transfer, and wind-farm clutter excision.
+      </p>
+      <div class="controls" style="margin-bottom:12px;">
+        <span class="ctl-label">Select Cut:</span>
+        <button class="seg-btn active" type="button" onclick="(function(b){var v=document.getElementById('explainerVideo');v.src='./media/weather_radar_dsp_explainer.mp4';v.load();b.parentElement.querySelectorAll('.seg-btn').forEach(x=>x.classList.remove('active'));b.classList.add('active');})(this)">Full 8-Chapter Walkthrough (2m 31s)</button>
+        <button class="seg-btn" type="button" onclick="(function(b){var v=document.getElementById('explainerVideo');v.src='./media/weather_radar_dsp_executive_cut.mp4';v.load();b.parentElement.querySelectorAll('.seg-btn').forEach(x=>x.classList.remove('active'));b.classList.add('active');})(this)">Executive Cut (59s)</button>
+      </div>
+      <video id="explainerVideo" controls playsinline preload="metadata" style="width:100%;max-width:1120px;display:block;margin:0 auto;border-radius:12px;border:1px solid var(--border);background:#0b1018;">
+        <source src="./media/weather_radar_dsp_explainer.mp4" type="video/mp4" />
+        Your browser does not support HTML5 video.
+      </video>
+    </div>
+
+    <div class="card">
       <h3>How dBZ Maps Are Physically Measured &amp; Digitally Processed</h3>
       <p class="desc">
         Every radar map in this report starts as raw radio-frequency echoes from a spinning dish and passes through a

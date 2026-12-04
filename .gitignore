@@ -10,3 +10,6 @@ data/processed/
 *.npz
 out/day4/checkpoints/
 out/day4_v2/checkpoints/
+video/*/build/
+video/*/*.mp4
+

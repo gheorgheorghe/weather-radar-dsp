@@ -1,0 +1,104 @@
+1
+00:00:00,000 --> 00:00:06,256
+Welcome to weather-radar-dsp: a physics-grounded
+AI + DSP engine for modern weather radar.
+
+2
+00:00:06,256 --> 00:00:13,094
+We'll walk through how dBZ maps are measured, how
+to read them, and how our pipeline improves them.
+
+3
+00:00:14,294 --> 00:00:20,744
+Operational weather radars are tower-mounted,
+monostatic, pulsed Doppler systems like NEXRAD.
+
+4
+00:00:20,744 --> 00:00:27,452
+They transmit ~750 kW short pulses rather than
+FMCW to reach 230–460 km without TX-to-RX leakage.
+
+5
+00:00:27,452 --> 00:00:34,160
+Modern dishes send simultaneous H and V
+polarizations while sweeping 360° across elevation
+
+6
+00:00:35,560 --> 00:00:41,558
+Each range gate passes through a matched filter
+and a zero-Doppler GMAP clutter notch.
+
+7
+00:00:41,558 --> 00:00:47,492
+Because rain fills the widening beam, received
+power falls as 1/R^2 instead of 1/R^4.
+
+8
+00:00:47,492 --> 00:00:53,555
+After range and gas-loss correction, reflectivity
+Z = ΣD^6/V becomes dBZ = 10 log10(Z).
+
+9
+00:00:53,555 --> 00:01:00,263
+Elevation tilts are never averaged: maps show
+either a single 0.5° base tilt or the vertical
+
+10
+00:01:01,863 --> 00:01:08,829
+S-band dBZ is the most common weather map because
+D^6 scaling immediately highlights storm
+
+11
+00:01:08,829 --> 00:01:15,989
+At shorter X/Ku-band wavelengths, Z_obs loses
+power through rain, creating dark shadows and
+
+12
+00:01:15,989 --> 00:01:23,148
+Correlation coefficient ρ_hv stays >=0.97 in
+uniform rain, but drops <0.85 for both wind farms
+
+13
+00:01:24,748 --> 00:01:31,715
+Our physics-constrained PolarAttenuationUNet
+predicts non-negative A_H and integrates PIA_H
+
+14
+00:01:31,715 --> 00:01:38,552
+On KFWS X-band, it recovers 91.8% of severe cores
+and 75.3% of below-MDS blind zones (vs. 0% ZPHI).
+
+15
+00:01:38,552 --> 00:01:43,905
+It achieves 1.18 dB RMSE on surviving gates with
+0.000% severe false alarms.
+
+16
+00:01:45,505 --> 00:01:52,406
+Zero-shot on real Furuno WR-2100 X-band hardware,
+our model recovers convective storm cores cleanly.
+
+17
+00:01:52,406 --> 00:01:58,856
+Even at 13.6 GHz Ku-band (~3x harsher rain loss),
+the monotonic physics law prevents blow-up.
+
+18
+00:02:00,456 --> 00:02:07,487
+Because spinning wind turbines and hail/tornado
+debris share low ρ_hv, naive filters carve out
+
+19
+00:02:07,487 --> 00:02:14,711
+PolarClutterUNet uses 2D polar context to excise
+98.5% of KDDC turbine clutter with just 0.3% storm
+
+20
+00:02:16,211 --> 00:02:23,048
+Chaining both models into a 2-stage cascade
+removes clutter first, then recovers attenuated
+
+21
+00:02:23,048 --> 00:02:30,079
+Zero-shot on unseen KDYX, it cleanly suppresses
+2,064 real USGS turbines and runs in ms via ONNX

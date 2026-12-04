@@ -1,0 +1,39 @@
+1
+00:00:00,000 --> 00:00:06,268
+weather-radar-dsp: AI + Physics DSP that recovers
+vanished storms and removes wind-farm clutter.
+
+2
+00:00:06,868 --> 00:00:13,742
+Tower-mounted monostatic pulsed radars sweep 360°
+in H & V polarization across 0.5°–19.5° elevation
+
+3
+00:00:14,342 --> 00:00:21,459
+Matched filtering, GMAP clutter notches, and 1/R^2
+loss correction yield calibrated dBZ (never
+
+4
+00:00:22,159 --> 00:00:28,791
+dBZ maps storm intensity, Z_obs exposes X/Ku-band
+rain shadows, and ρ_hv flags both turbines and
+
+5
+00:00:29,491 --> 00:00:36,062
+PolarAttenuationUNet recovers 91.8% of severe
+cores and 75.3% of below-MDS blind zones (vs. 0%
+
+6
+00:00:36,762 --> 00:00:43,515
+Transfers zero-shot to real Furuno WR-2100 X-band
+hardware and holds stable at extreme 13.6 GHz
+
+7
+00:00:44,215 --> 00:00:50,968
+PolarClutterUNet excises 98.5% of KDDC
+wind-turbine clutter while preserving 99.7% of
+
+8
+00:00:51,668 --> 00:00:58,542
+Our ONNX INT8 2-stage cascade generalizes
+zero-shot to 2,064 unseen USGS turbines at KDYX in

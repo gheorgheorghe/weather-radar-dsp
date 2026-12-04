@@ -1,0 +1,204 @@
+1
+00:00:00,800 --> 00:00:05,523
+Left: real NOAA S-band scan of a
+severe Dallas-Fort Worth bow echo.
+
+2
+00:00:05,673 --> 00:00:10,008
+Right: the exact same storm
+viewed by a 9.4 GHz X-band radar.
+
+3
+00:00:10,158 --> 00:00:14,494
+29.1% of severe >= 40 dBZ cores
+vanish behind a wall of rain.
+
+4
+00:00:14,644 --> 00:00:22,566
+Module A1 derives physics.py & nexrad.py from first
+principles—then audits where our model breaks.
+
+5
+00:00:23,066 --> 00:00:27,789
+A single aircraft follows the
+classic 1/R^4 two-way radar equation.
+
+6
+00:00:27,939 --> 00:00:32,726
+Weather is different: raindrops
+fill the entire widening radar beam.
+
+7
+00:00:32,876 --> 00:00:37,727
+Illuminated volume V(R) grows as
+R^2, cancelling 1/R^4 down to 1/R^2.
+
+8
+00:00:37,877 --> 00:00:43,906
+In dBZ, minimum detectable signal
+rises as +20 log10(R)—not +40.
+
+9
+00:00:44,406 --> 00:00:49,387
+Aerodynamic drag flattens falling
+raindrops into oblate hamburger buns.
+
+10
+00:00:49,537 --> 00:00:54,324
+Z_H scales as D^6 in the Rayleigh
+regime, so big drops dominate dBZ.
+
+11
+00:00:54,474 --> 00:00:59,971
+Z_DR = Z_H - Z_V measures shape: ~0 dB
+for spheres, +1 to +4 dB for flat drops.
+
+12
+00:01:00,121 --> 00:01:07,440
+Because H traverses more dielectric water,
+H slows down—accumulating phase lag Φ_DP.
+
+13
+00:01:07,940 --> 00:01:12,856
+ρ_hv is the pulse-to-pulse correlation
+between H and V complex echoes.
+
+14
+00:01:13,006 --> 00:01:17,600
+Uniform raindrops keep H and V
+locked in step: ρ_hv ≈ 0.97–0.995.
+
+15
+00:01:17,750 --> 00:01:23,053
+Spinning wind turbines and tumbling
+tornado debris both shatter ρ_hv < 0.75.
+
+16
+00:01:23,203 --> 00:01:31,103
+Collision: at a single gate, wind farms and
+tornado debris wear the exact same dual-pol mask!
+
+17
+00:01:31,603 --> 00:01:36,842
+S-band (2.8 GHz) passes through rain
+unattenuated, giving ground truth Z_S.
+
+18
+00:01:36,992 --> 00:01:42,295
+Convert dBZ to linear Z = 10^(Z_S/10),
+then apply A_H = α_H · Z^β_H (dB/km).
+
+19
+00:01:42,445 --> 00:01:47,555
+Integrate along the ray and multiply
+by 2 (round trip) for two-way PIA_H.
+
+20
+00:01:47,705 --> 00:01:52,944
+Through 20 km of 50 dBZ rain at X-band:
+A_H = 1.08 dB/km → PIA_H = 43.0 dB!
+
+21
+00:01:53,094 --> 00:01:59,868
+A 50 dBZ storm behind that slab drops
+to 7 dBZ—looking like light drizzle.
+
+22
+00:02:00,368 --> 00:02:05,477
+Flat foreground drops absorb H faster
+than V (~14.5% of PIA_H at X-band).
+
+23
+00:02:05,627 --> 00:02:10,737
+H loses 6.2 dB more than V, flipping
+true Z_DR = +2.5 dB down to −3.7 dB!
+
+24
+00:02:10,887 --> 00:02:16,319
+Now watch the complex phasors: attenuation
+shrinks lengths, like a gain error.
+
+25
+00:02:16,469 --> 00:02:21,773
+Shrinking a vector NEVER rotates its
+angle—so Φ_DP stays immune above noise.
+
+26
+00:02:21,923 --> 00:02:28,468
+That exact phase invariant is the
+anchor ZPHI will exploit in Module A2.
+
+27
+00:02:28,968 --> 00:02:34,271
+Live on real NOAA data: KFWS Ray 105
+(52.7° az) slicing the Dallas bow echo.
+
+28
+00:02:34,421 --> 00:02:39,466
+Blue is unattenuated S-band truth
+climbing past 55 dBZ from 40 to 90 km.
+
+29
+00:02:39,616 --> 00:02:44,984
+X-band (amber) and Ku-band (red) crash
+straight through the dashed MDS floor.
+
+30
+00:02:45,134 --> 00:02:51,937
+Once buried below MDS, no 1D gain
+multiplier can recover a storm from noise.
+
+31
+00:02:52,437 --> 00:02:58,321
+Why does nexrad.py pair TWO 0.5° sweeps?
+The Doppler dilemma: R_max · v_max = cλ / 8.
+
+32
+00:02:58,471 --> 00:03:04,032
+Sweep 0 (low PRF): 467 km range + full
+dual-pol, but v_max = 8.51 m/s → vel OFF.
+
+33
+00:03:04,182 --> 00:03:10,002
+Sweep 1 (high PRF, 18.5 s later): 31.3 m/s
+Nyquist, but 127 km range & dual-pol OFF.
+
+34
+00:03:10,152 --> 00:03:17,213
+Hidden artifact: in 18.5 s, a 30 m/s storm
+advects ~555 m (>2 full range gates)!
+
+35
+00:03:17,713 --> 00:03:22,758
+Hostile-reviewer audit: four real
+simplifications in our own physics.py.
+
+36
+00:03:22,908 --> 00:03:28,986
+1. Missing Mie resonance at X/Ku-band (3.2 /
+2.2 cm): intrinsic Z_X ≠ Z_S & δ_hv spikes.
+
+37
+00:03:29,136 --> 00:03:36,439
+2. Line 84's | (Z >= 50) bypass lets 2,236 low-ρ_hv
+KDDC gates inject attenuation—including bright clutter.
+
+38
+00:03:36,589 --> 00:03:42,408
+3. Fixed dp_ratio = 0.145 ignores how A_DP
+/ A_H shifts with drop-size distribution.
+
+39
+00:03:42,558 --> 00:03:50,113
+4. Additive dB noise + hard MDS cliff
+ignores linear I/Q noise floor bias near MDS.
+
+40
+00:03:50,613 --> 00:03:57,336
+Module A1 locked: 1/R^2 MDS, dual-pol fingerprints,
+PIA vs Φ_DP, split-cut VCP, & 4 honest limits.
+
+41
+00:03:57,486 --> 00:04:05,950
+Before Module A2 (Hitschfeld–Bordan vs ZPHI),
+test yourself cold on the 2 checks on the right!
