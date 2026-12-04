@@ -4033,6 +4033,7 @@ bindCurtainDrag("c2");
 renderAllDynamicText();
 renderAllPlots();
 </script>
+<script src="feedback_widget.js" data-repo="gheorgheorghe/weather-radar-dsp" defer></script>
 </body>
 </html>
 """

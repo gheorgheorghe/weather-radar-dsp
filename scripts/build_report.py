@@ -2526,6 +2526,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
   <nav class="pills">
     <a href="#overview">Overview</a>
+    <a href="#how-to-read">How to Read Plots</a>
     <a href="#day1">Day 1 · Maps</a>
     <a href="#day2">Day 2 · Baselines</a>
     <a href="#day3">Day 3 · Dataset</a>
@@ -2762,6 +2763,85 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <strong>Quantitative Audits:</strong> Left — real <code>KDDC</code> $(\rho_{hv}, \text{SD}(Z))$ distributions expose why local dual-pol filters confuse wind farms (blue) with supercell hail/TDS (orange). Right — <code>KFWS</code> radial physics audit confirms Hitschfeld–Bordan divergence, ZPHI recovery on surviving gates, and the red below-MDS blind wall.
           </figcaption>
         </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- HOW TO MAKE & READ WEATHER RADAR PLOTS -->
+  <!-- ===================================================================== -->
+  <section id="how-to-read" class="day-section">
+    <div class="section-head">
+      <h2>How to Make &amp; Read Weather Radar Plots</h2>
+      <span class="status-chip status-done">Primer · Physics, DSP &amp; Plot Guide</span>
+    </div>
+
+    <div class="card">
+      <h3>How dBZ Maps Are Physically Measured &amp; Digitally Processed</h3>
+      <p class="desc">
+        Every radar map in this report starts as raw radio-frequency echoes from a spinning dish and passes through a
+        calibrated physics + DSP chain before becoming a 2D map.
+      </p>
+      <div class="two-col">
+        <div>
+          <h4 style="margin:0 0 8px;">1. Physical Measurement (Hardware &amp; Scanning)</h4>
+          <ul style="margin:0; padding-left:18px; line-height:1.55;">
+            <li><strong>Tower-mounted, monostatic, pulsed Doppler radar:</strong> Operational networks (e.g., US NEXRAD WSR-88D at S-band ~2.8 GHz, &lambda; &approx; 10.7 cm) use a single ~8.5 m parabolic dish inside a radome, sharing TX and RX via a fast T/R switch (circulator).</li>
+            <li><strong>Why pulsed (not FMCW)?</strong> Weather radars transmit high peak power (~750 kW) in short pulses (~1.57 &mu;s &rarr; 250 m range gates) to reach 230&ndash;460 km. FMCW is used in some short-range cloud radars, but TX-to-RX leakage makes single-dish high-power FMCW impractical at synoptic ranges.</li>
+            <li><strong>Dual-Polarization (H &amp; V):</strong> Modern radars transmit and receive simultaneous horizontal (H) and vertical (V) polarizations. Standard dBZ maps plot horizontal reflectivity (<em>Z<sub>H</sub></em>), while dual-pol moments (<em>Z<sub>DR</sub></em>, &rho;<sub>hv</sub>, <em>K<sub>DP</sub></em>) classify rain, hail, snow, birds, and turbines.</li>
+            <li><strong>3D Volume Scanning (VCP):</strong> The dish spins 360&deg; in azimuth across discrete elevation tilts (0.5&deg; to 19.5&deg;) every 4&ndash;6 minutes, sweeping out nested cones.</li>
+          </ul>
+        </div>
+        <div>
+          <h4 style="margin:0 0 8px;">2. Digital Processing &amp; Weather Radar Equation</h4>
+          <ul style="margin:0; padding-left:18px; line-height:1.55;">
+            <li><strong>Matched filtering &amp; range gating:</strong> A receiver matched filter samples complex I/Q into discrete range gates (modern solid-state X/Ku-band radars use LFM chirp pulse compression to recover range resolution and SNR).</li>
+            <li><strong>Doppler clutter filtering:</strong> Across the ~15&ndash;50 pulses in each azimuthal dwell, a slow-time FFT + adaptive zero-Doppler notch (e.g., GMAP) removes stationary terrain/buildings; lag-0/lag-1 pulse-pair autocorrelation estimates received power <em>P&#770;<sub>r</sub></em> and radial velocity <em>v<sub>r</sub></em>.</li>
+            <li><strong>1/R&sup2; Radar Equation &amp; Loss Correction:</strong> Because precipitation fills the beam, the illuminated volume grows as <em>R</em>&sup2;, cancelling two powers of <em>R</em> from the point-target 1/<em>R</em>&sup4; law:
+              <code>P<sub>r</sub> = [P<sub>t</sub> G&sup2; &lambda;&sup2; &theta;<sub>h</sub> &theta;<sub>v</sub> c &tau; &pi;&sup3; |K<sub>w</sub>|&sup2; / (1024 ln(2) R&sup2; L)] &middot; Z</code>,
+              where <code>Z = &Sigma;D<sub>i</sub><sup>6</sup>/V</code> (mm<sup>6</sup>/m<sup>3</sup>) and <code>L</code> includes hardware + two-way atmospheric gas losses (~0.01&ndash;0.02 dB/km at S-band). Applying the calibrated radar constant, <code>+20 log<sub>10</sub>(R)</code> range normalization, and loss correction gives <code>dBZ = 10 log<sub>10</sub>(Z / 1 mm<sup>6</sup>m<sup>&minus;3</sup>)</code>.</li>
+            <li><strong>Elevation angles are <em>not</em> averaged:</strong> Averaging across tilts would smear intense storm cores with clear air above/below. <strong>Base Reflectivity</strong> (used in this report) projects a single lowest-tilt cone (0.5&deg;); <strong>Composite Reflectivity</strong> takes the vertical-column <em>maximum</em> across tilts.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>How to Read the Plots: Comparing <code>dBZ</code> vs. <code>Z<sub>obs</sub></code> vs. <code>&rho;<sub>hv</sub></code></h3>
+      <p class="desc">
+        <strong>Why is <code>dBZ</code> the most common plot?</strong> Because reflectivity scales with the sixth power of drop diameter (<em>D</em><sup>6</sup>), a single S-band <code>dBZ</code> map immediately tells forecasters and the public where precipitation is, how intense it is, and where severe storm structures (hook echoes, bow echoes, hail cores) sit. In this report, we pair <code>dBZ</code> with <code>Z<sub>obs</sub></code> and <code>&rho;<sub>hv</sub></code> to expose the two operational failure modes our AI+Physics engine solves:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Plot / Product</th>
+              <th>What It Measures (Units)</th>
+              <th>Prevalence &amp; Role</th>
+              <th>How to Read It (Visual Signatures)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>S-Band Reflectivity (<code>Z</code> / <code>dBZ</code>)</strong></td>
+              <td>Unattenuated horizontal reflectivity factor in <strong>dBZ</strong> (<code>10 log<sub>10</sub> Z</code>).</td>
+              <td><strong>Most common</strong> weather map (TV, weather apps, NOAA MRMS) &mdash; our ground-truth reference.</td>
+              <td><strong>20&ndash;30 dBZ:</strong> light rain &middot; <strong>40&ndash;50 dBZ:</strong> heavy rain &middot; <strong>55&ndash;65+ dBZ:</strong> severe core / hail. Sharp bright blobs in clear air can also be wind-farm clutter.</td>
+            </tr>
+            <tr>
+              <td><strong>Observed Reflectivity (<code>Z<sub>obs</sub></code>, X/Ku-Band)</strong></td>
+              <td>Attenuated reflectivity in <strong>dBZ</strong> as actually measured by a shorter-wavelength radar: <code>Z<sub>obs</sub> = Z<sub>true</sub> &minus; PIA<sub>H</sub></code>.</td>
+              <td>Used on compact, gap-filling, airborne, or mobile X-band (9.4 GHz) and Ku-band (13.6 GHz) radars.</td>
+              <td>Matches S-band on the near side of a storm, then <strong>fades into dark radial shadows</strong> behind heavy rain. Where signal drops below MDS, storms vanish into a <strong>blind zone</strong>.</td>
+            </tr>
+            <tr>
+              <td><strong>Correlation Coefficient (<code>&rho;<sub>hv</sub></code>)</strong></td>
+              <td>Zero-lag cross-correlation between H and V returns (<strong>unitless, 0.0&ndash;1.0</strong>).</td>
+              <td>Primary <strong>dual-pol quality-control &amp; target-classification</strong> diagnostic (not a standalone public rain map).</td>
+              <td><strong>&ge; 0.97 (smooth red/pink):</strong> uniform meteorological rain or snow. <strong>&lt; 0.85 (jagged blue/yellow holes):</strong> non-uniform scatterers &mdash; <em>both</em> spinning wind turbines <em>and</em> giant hail / Tornado Debris Signatures (TDS), which is why naive &rho;<sub>hv</sub> filters carve out real storms.</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </section>
@@ -5014,6 +5094,7 @@ renderAll();
   });
 })();
 </script>
+<script src="feedback_widget.js" data-repo="gheorgheorghe/weather-radar-dsp" defer></script>
 </body>
 </html>
 """
