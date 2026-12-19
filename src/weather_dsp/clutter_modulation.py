@@ -38,6 +38,7 @@ from weather_dsp.external_validation import RADAR_SITES, radar_km_to_latlon
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_KDDC_RAW_PATH = _REPO_ROOT / "data" / "raw" / "KDDC20160524_232840_V06.gz"
 DEFAULT_KDDC_TURBINES_PATH = _REPO_ROOT / "data" / "external" / "usgs_kddc_turbines_le2016.json"
+DEFAULT_KDDC_ELEVATIONS_PATH = _REPO_ROOT / "data" / "external" / "kddc_turbine_elevations.json"
 _SUPPORTED_WINDOWS = ("rect", "hann", "blackman", "blackman_harris")
 _EPS = 1e-18
 
@@ -633,11 +634,13 @@ def _ma_to_float64_nan(arr: np.ndarray | np.ma.MaskedArray) -> np.ndarray:
 def load_kddc_empirical_moments(
     raw_path: Path | None = None,
     turbines_path: Path | None = None,
+    elevations_path: Path | None = None,
     max_range_km: float = 128.0,
 ) -> dict[str, Any]:
-    """Load real KDDC 2016-05-24 Level-II moments aligned with USGS turbine catalog."""
+    """Load real KDDC 2016-05-24 Level-II moments aligned with USGS turbines & 3DEP elevations."""
     rpath = Path(raw_path) if raw_path is not None else DEFAULT_KDDC_RAW_PATH
     tpath = Path(turbines_path) if turbines_path is not None else DEFAULT_KDDC_TURBINES_PATH
+    epath = Path(elevations_path) if elevations_path is not None else DEFAULT_KDDC_ELEVATIONS_PATH
 
     radar = pyart.io.read_nexrad_archive(str(rpath))
     surv_idx, dopp_idx = 0, 1
@@ -694,6 +697,16 @@ def load_kddc_empirical_moments(
             nyq = float(np.median(nyq_finite))
 
     turbines = json.loads(tpath.read_text()) if tpath.exists() else []
+    elev_meta: dict[str, Any] = {}
+    if epath.exists():
+        elev_meta = json.loads(epath.read_text())
+        gnd_map = elev_meta.get("turbine_ground_msl_m") or {}
+        for t in turbines:
+            cid = str(t.get("case_id", ""))
+            if cid in gnd_map:
+                t["ground_msl_m"] = float(gnd_map[cid])
+    radar_feedhorn_msl = float(elev_meta.get("kddc_radar_feedhorn_msl_m", RADAR_SITES["KDDC"]["alt_m"]))
+    radar_ground_msl = float(elev_meta.get("kddc_radar_ground_msl_m", radar_feedhorn_msl - 25.5))
 
     roi_masks: dict[str, np.ndarray] = {}
     for name, (x0, x1, y0, y1) in KDDC_WIND_FARM_ROIS.items():
@@ -722,6 +735,9 @@ def load_kddc_empirical_moments(
         "elevation_deg": elev_deg,
         "radar_lat": radar_lat,
         "radar_lon": radar_lon,
+        "radar_feedhorn_msl_m": radar_feedhorn_msl,
+        "radar_ground_msl_m": radar_ground_msl,
+        "terrain_provenance": elev_meta.get("provenance", "Flat-Earth fallback"),
         "nyquist_velocity_ms": nyq,
         "site": RADAR_SITES["KDDC"]["name"],
         "provenance": "Empirical/Measured",
@@ -798,24 +814,39 @@ def compute_turbine_beam_weighted_ze_dbz(
     base_tower_rcs_ratio: float = 0.45,
     n_quad_tower: int = 8,
     n_quad_rotor: int = 12,
+    radar_feedhorn_msl_m: float | None = None,
+    turbine_ground_msl_m: float | None = None,
 ) -> dict[str, float]:
     """Calibrated S-band equivalent reflectivity Z_e with 4/3-Earth vertical beam weighting.
 
     Combines Probert-Jones (1962) / Doviak & Zrnić (1993) point-target volume
     reflectivity conversion with two-way Gaussian elevation beam integration
     f^4(Delta_theta_el) separately over the stationary tower [0.1*H, H] and
-    rotating rotor disk [max(5, H-R), H+R]. Because upper blade tips sit higher
-    into the rising 4/3-Earth beam than the tower base, the effective tower-to-total
-    power fraction naturally decreases with slant range.
+    rotating rotor disk [max(5, H-R), H+R]. When ``radar_feedhorn_msl_m`` and
+    ``turbine_ground_msl_m`` are supplied (e.g. from USGS 3DEP DEM), evaluates
+    exact MSL beam-center altitude against each turbine's true terrain elevation.
     """
     r_m = max(float(range_m), 500.0)
     hh_m = max(float(hub_height_m), 15.0)
     rad_m = max(float(rotor_radius_m), 5.0)
     theta_b_rad = math.radians(cfg.beamwidth_deg)
-    h_beam_m = compute_43earth_beam_height_m(r_m, elevation_deg=elevation_deg, antenna_height_m=antenna_height_m)
+    use_msl = radar_feedhorn_msl_m is not None and turbine_ground_msl_m is not None
+    if use_msl:
+        h_beam_above_feed = compute_43earth_beam_height_m(
+            r_m, elevation_deg=elevation_deg, antenna_height_m=0.0
+        )
+        h_beam_ref = float(radar_feedhorn_msl_m) + h_beam_above_feed
+        base_z = float(turbine_ground_msl_m)
+        h_beam_agl = h_beam_ref - base_z
+    else:
+        h_beam_ref = compute_43earth_beam_height_m(
+            r_m, elevation_deg=elevation_deg, antenna_height_m=antenna_height_m
+        )
+        base_z = 0.0
+        h_beam_agl = h_beam_ref
 
-    def _f4(z_m: float) -> float:
-        dtheta = (h_beam_m - z_m) / r_m
+    def _f4(z_agl_m: float) -> float:
+        dtheta = (h_beam_ref - (base_z + z_agl_m)) / r_m
         return math.exp(-8.0 * math.log(2.0) * (dtheta / theta_b_rad) ** 2)
 
     z_twr = np.linspace(0.1 * hh_m, hh_m, max(int(n_quad_tower), 2))
@@ -839,7 +870,7 @@ def compute_turbine_beam_weighted_ze_dbz(
     return {
         "ze_dbz": 10.0 * math.log10(max(ze_weighted_lin, 1e-6)),
         "ze_on_axis_dbz": 10.0 * math.log10(max(ze_on_axis_lin, 1e-6)),
-        "beam_height_m": h_beam_m,
+        "beam_height_m": h_beam_agl,
         "g_tower_db": 10.0 * math.log10(max(g_tower, 1e-12)),
         "g_rotor_db": 10.0 * math.log10(max(g_rotor, 1e-12)),
         "g_total_db": 10.0 * math.log10(g_total),
@@ -852,37 +883,26 @@ def simulate_kddc_clutter_modulated_ppi(
     cfg: RadarCoherentConfig | None = None,
     seed: int = 42,
     n_pulses_ppi: int = 64,
-    rcs_model: str = "four_thirds_earth",
+    rcs_model: str = "four_thirds_earth_terrain",
     sigma_ref_m2: float = 2.5,
 ) -> dict[str, Any]:
     """Anchor coherent wind-turbine I/Q directly to USGS turbines on KDDC's polar grid.
 
-    For each of the 5 KDDC wind-farm ROIs:
-    - Infers background weather (Z, V, SW) from clean surrounding gates so WF5
-      naturally carries embedded storm weather while WF1-WF4 stay light/clear.
-    - Maps every real USGS turbine in the ROI onto the KDDC polar grid using its
-      reported hub height and rotor diameter, injects coherent spinning-blade +
-      tower I/Q with azimuth beamwidth smearing and multipath range tails.
-    - Supports two RCS calibration models:
-      - ``"four_thirds_earth"`` (default): Probert-Jones volume reflectivity with
-        4/3-Earth beam-height two-way Gaussian elevation weighting across tower
-        and rotor disk (CPI-averaged reference RCS ``sigma_ref_m2 = 2.5 m^2`` =
-        4.0 dBsm for a 108 m rotor, scaled by swept area ``(R/54)^2``).
-      - ``"legacy_surrogate"``: previous uncalibrated range/area surrogate
-        (``44.0 + 10*log10((R/54)^2 * (25/r)^0.8)`` dBZ) retained for before/after
-        ablation comparisons.
-    - Synthesizes empirical-seeded reference weather I/Q in the storm ROIs so pulse-pair
-      spectrum width comparisons against ``Central_Tornadic_Supercell`` are
-      computed through the same estimator (tagged ``Empirical-Seeded Reference``).
-    - Captures up to 150 unbiased beam-smeared PPI I/Q gates per wind-farm ROI in
-      ``roi_iq_samples`` (matched ``n_pulses_ppi`` dwell and spatial population) so
-      downstream post-GMAP hypothesis tests run apples-to-apples against the PPI.
-    - Produces 3 full-CPI (``cfg.n_pulses``) Range-Doppler Map slices for
-      ``WF1_Cimarron_East_WNW``, ``WF4_Spearville_ENE``, and
-      ``WF5_Bucklin_SE_Embedded``.
+    Supports three RCS calibration modes:
+      - ``"four_thirds_earth_terrain"`` (default): Probert-Jones volume reflectivity
+        with 4/3-Earth vertical Gaussian beam integration using real per-turbine
+        USGS 3DEP terrain MSL elevation relative to KDDC's feedhorn altitude
+        (813.0 m MSL).
+      - ``"four_thirds_earth"``: Flat-ground 4/3-Earth vertical Gaussian beam
+        integration (zero terrain relief) for terrain ablation.
+      - ``"legacy_surrogate"``: Original uncalibrated range/area surrogate
+        (``44.0 + 10*log10((R/54)^2 * (25/r)^0.8)`` dBZ).
     """
-    if rcs_model not in ("four_thirds_earth", "legacy_surrogate"):
-        raise ValueError(f"Unknown rcs_model={rcs_model!r}; expected 'four_thirds_earth' or 'legacy_surrogate'")
+    if rcs_model not in ("four_thirds_earth_terrain", "four_thirds_earth", "legacy_surrogate"):
+        raise ValueError(
+            f"Unknown rcs_model={rcs_model!r}; expected 'four_thirds_earth_terrain', "
+            "'four_thirds_earth', or 'legacy_surrogate'"
+        )
     cfg_full = cfg if cfg is not None else RadarCoherentConfig()
     cfg_ppi = RadarCoherentConfig(
         wavelength_m=cfg_full.wavelength_m,
@@ -967,6 +987,8 @@ def simulate_kddc_clutter_modulated_ppi(
     az_offsets = range(-2, 3)  # +/- 1 deg beamwidth smearing at 0.5 deg spacing
 
     elev_deg = float(kddc_data.get("elevation_deg", 0.4834))
+    radar_feedhorn_msl = float(kddc_data.get("radar_feedhorn_msl_m", RADAR_SITES["KDDC"]["alt_m"]))
+    radar_ground_msl = float(kddc_data.get("radar_ground_msl_m", radar_feedhorn_msl - 25.5))
     beam_diag_by_roi: dict[str, dict[str, float]] = {}
 
     roi_turbines_map: dict[str, list[dict[str, Any]]] = {}
@@ -996,6 +1018,7 @@ def simulate_kddc_clutter_modulated_ppi(
         roi_h_beams: list[float] = []
         roi_g_tots: list[float] = []
         roi_zes: list[float] = []
+        roi_terrain_deltas: list[float] = []
 
         for t_info in sub_t:
             tx = float(t_info["x_km"])
@@ -1005,6 +1028,7 @@ def simulate_kddc_clutter_modulated_ppi(
             rd_m = float(t_info.get("rotor_diam_m") or 87.0)
             hh_m = float(t_info.get("hub_height_m") or 80.0)
             radius_m = 0.5 * rd_m
+            t_gnd_msl = t_info.get("ground_msl_m")
 
             # Find nearest polar ray & range gate
             d_az_all = np.abs(az_deg - t_az_deg)
@@ -1012,7 +1036,8 @@ def simulate_kddc_clutter_modulated_ppi(
             r0 = int(np.argmin(d_az_all))
             g0 = int(np.argmin(np.abs(range_km - t_r_km)))
 
-            if rcs_model == "four_thirds_earth":
+            if rcs_model in ("four_thirds_earth_terrain", "four_thirds_earth"):
+                use_dem = (rcs_model == "four_thirds_earth_terrain") and (t_gnd_msl is not None)
                 bw_info = compute_turbine_beam_weighted_ze_dbz(
                     range_m=t_r_km * 1000.0,
                     hub_height_m=hh_m,
@@ -1021,12 +1046,16 @@ def simulate_kddc_clutter_modulated_ppi(
                     elevation_deg=elev_deg,
                     sigma_ref_m2=sigma_ref_m2,
                     base_tower_rcs_ratio=0.45,
+                    radar_feedhorn_msl_m=radar_feedhorn_msl if use_dem else None,
+                    turbine_ground_msl_m=float(t_gnd_msl) if use_dem else None,
                 )
                 turb_z_dbz = bw_info["ze_dbz"]
                 tower_ratio_eff = bw_info["tower_rcs_ratio_eff"]
                 roi_h_beams.append(bw_info["beam_height_m"])
                 roi_g_tots.append(bw_info["g_total_db"])
                 roi_zes.append(turb_z_dbz)
+                if t_gnd_msl is not None:
+                    roi_terrain_deltas.append(float(t_gnd_msl) - radar_ground_msl)
             else:
                 area_scale = (radius_m / 54.0) ** 2
                 range_ref = (25.0 / max(t_r_km, 5.0)) ** 0.8
@@ -1087,6 +1116,7 @@ def simulate_kddc_clutter_modulated_ppi(
         if roi_zes:
             beam_diag_by_roi[wf_name] = {
                 "n_turbines": len(sub_t),
+                "median_terrain_delta_m": round(float(np.median(roi_terrain_deltas)), 1) if roi_terrain_deltas else 0.0,
                 "median_beam_height_m": round(float(np.median(roi_h_beams)), 1) if roi_h_beams else 0.0,
                 "median_two_way_beam_gain_db": round(float(np.median(roi_g_tots)), 2) if roi_g_tots else 0.0,
                 "median_single_turbine_ze_dbz": round(float(np.median(roi_zes)), 2),
@@ -1173,7 +1203,13 @@ def simulate_kddc_clutter_modulated_ppi(
             seed=int(rng.integers(0, 2**31 - 1)),
         )
         iq_c = np.zeros((n_slice_gates, cfg_full.n_pulses), dtype=np.complex128)
-        if rcs_model == "four_thirds_earth":
+        gnd_med = (
+            float(np.median([t["ground_msl_m"] for t in sub_t if t.get("ground_msl_m") is not None]))
+            if any(t.get("ground_msl_m") is not None for t in sub_t)
+            else None
+        )
+        if rcs_model in ("four_thirds_earth_terrain", "four_thirds_earth"):
+            use_dem_slice = (rcs_model == "four_thirds_earth_terrain") and (gnd_med is not None)
             bw_slice = compute_turbine_beam_weighted_ze_dbz(
                 range_m=r_med_m,
                 hub_height_m=hh_med,
@@ -1182,6 +1218,8 @@ def simulate_kddc_clutter_modulated_ppi(
                 elevation_deg=elev_deg,
                 sigma_ref_m2=sigma_ref_m2,
                 base_tower_rcs_ratio=0.45,
+                radar_feedhorn_msl_m=radar_feedhorn_msl if use_dem_slice else None,
+                turbine_ground_msl_m=gnd_med if use_dem_slice else None,
             )
             turb_power = noise_power_lin * (10.0 ** ((bw_slice["ze_dbz"] - z_offset_db) / 10.0))
             slice_tower_ratio = bw_slice["tower_rcs_ratio_eff"]
@@ -1255,11 +1293,17 @@ def simulate_kddc_clutter_modulated_ppi(
         "sigma_ref_m2": float(sigma_ref_m2),
         "beam_height_diagnostics": beam_diag_by_roi,
         "rcs_surrogate_note": (
-            f"Probert-Jones + 4/3-Earth two-way Gaussian elevation beam-height weighting "
+            f"Probert-Jones + 4/3-Earth + USGS 3DEP per-turbine terrain MSL weighting "
             f"(sigma_ref={sigma_ref_m2:.1f} m^2 = {10.0 * math.log10(max(sigma_ref_m2, 1e-6)):.1f} dBsm, "
             f"elev={elev_deg:.3f} deg, n_pulses_ppi={int(n_pulses_ppi)})"
-            if rcs_model == "four_thirds_earth"
-            else f"Legacy uncalibrated surrogate 44.0 + 10*log10((R/54)^2 * (25/r)^0.8) dBZ (n_pulses_ppi={int(n_pulses_ppi)})"
+            if rcs_model == "four_thirds_earth_terrain"
+            else (
+                f"Probert-Jones + flat 4/3-Earth two-way Gaussian elevation weighting "
+                f"(sigma_ref={sigma_ref_m2:.1f} m^2 = {10.0 * math.log10(max(sigma_ref_m2, 1e-6)):.1f} dBsm, "
+                f"elev={elev_deg:.3f} deg, n_pulses_ppi={int(n_pulses_ppi)})"
+                if rcs_model == "four_thirds_earth"
+                else f"Legacy uncalibrated surrogate 44.0 + 10*log10((R/54)^2 * (25/r)^0.8) dBZ (n_pulses_ppi={int(n_pulses_ppi)})"
+            )
         ),
         "storm_reference_provenance": "Empirical-Seeded Reference",
         "provenance": "Physics Simulation",

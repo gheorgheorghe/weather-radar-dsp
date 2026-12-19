@@ -369,9 +369,12 @@ def test_kddc_empirical_loader_and_turbine_ppi_simulation():
     wf_sw = wf_sw[np.isfinite(wf_sw)]
     sc_sw = sc_sw[np.isfinite(sc_sw)]
     assert float(np.median(wf_sw)) > float(np.median(sc_sw)) + 1.5
-    assert sim["rcs_model"] == "four_thirds_earth"
+    assert sim["rcs_model"] == "four_thirds_earth_terrain"
     assert "beam_height_diagnostics" in sim
     assert sim["beam_height_diagnostics"]["WF5_Bucklin_SE_Embedded"]["median_beam_height_m"] > 550.0
+    # Real Kansas High Plains slope: WF1/WF2 sit uphill (>0 m), WF5 sits downhill (<0 m)
+    assert sim["beam_height_diagnostics"]["WF1_Cimarron_East_WNW"]["median_terrain_delta_m"] > 20.0
+    assert sim["beam_height_diagnostics"]["WF5_Bucklin_SE_Embedded"]["median_terrain_delta_m"] < -40.0
 
 
 def test_four_thirds_earth_beam_height_and_turbine_ze_weighting():
@@ -391,3 +394,19 @@ def test_four_thirds_earth_beam_height_and_turbine_ze_weighting():
     assert near["g_rotor_db"] > near["g_tower_db"]
     assert far["g_rotor_db"] > far["g_tower_db"]
     assert near["tower_rcs_ratio_eff"] < 0.45
+
+    # Terrain relief test: uphill ridge (+50 m) climbs into beam -> higher gain/Ze; downhill (-60 m) -> lower
+    uphill = compute_turbine_beam_weighted_ze_dbz(
+        30_000.0, 80.0, 54.0, cfg, elevation_deg=0.4834, sigma_ref_m2=2.5,
+        radar_feedhorn_msl_m=813.0, turbine_ground_msl_m=787.5 + 50.0,
+    )
+    flat = compute_turbine_beam_weighted_ze_dbz(
+        30_000.0, 80.0, 54.0, cfg, elevation_deg=0.4834, sigma_ref_m2=2.5,
+        radar_feedhorn_msl_m=813.0, turbine_ground_msl_m=787.5,
+    )
+    downhill = compute_turbine_beam_weighted_ze_dbz(
+        30_000.0, 80.0, 54.0, cfg, elevation_deg=0.4834, sigma_ref_m2=2.5,
+        radar_feedhorn_msl_m=813.0, turbine_ground_msl_m=787.5 - 60.0,
+    )
+    assert uphill["g_total_db"] > flat["g_total_db"] > downhill["g_total_db"]
+    assert uphill["ze_dbz"] > flat["ze_dbz"] > downhill["ze_dbz"]

@@ -1026,9 +1026,9 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
           </div>
         </div>
         <div id="postGmapTableWrap" class="table-wrap"></div>
-        <h3 style="margin: 22px 0 6px; font-size: 16px;">Four-Thirds-Earth Beam-Height Calibration Ablation</h3>
+        <h3 style="margin: 22px 0 6px; font-size: 16px;">Four-Thirds-Earth &amp; USGS 3DEP Terrain Calibration Ablation</h3>
         <p class="lead" style="margin-bottom: 8px;">
-          Two-way Gaussian elevation weighting attenuates distant wind farms as the beam rises above turbine hubs, improving aggregate reflectivity and embedded storm width.
+          Per-turbine terrain elevations adjust two-way Gaussian beam weighting across the Kansas High Plains slope, testing how local ridge height affects reflectivity and spectrum width.
         </p>
         <div id="rcsAblationWrap" class="table-wrap"></div>
       </div>
@@ -2159,14 +2159,15 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
       const rows = Object.entries(abl.rois).map(([roi, r]) => `
         <tr>
           <td class="mono">${{esc(roi)}}</td>
-          <td class="num">${{fmt(r.beam_height_m, 1)}}</td>
+          <td class="num">${{fmtSigned(r.terrain_delta_m, 1)}}</td>
           <td class="num">${{fmt(r.two_way_beam_gain_db, 2)}}</td>
           <td class="num">${{fmt(r.legacy_z_w1_db, 2)}}</td>
+          <td class="num">${{fmt(r.flat_z_w1_db, 2)}}</td>
           <td class="num">${{fmt(r.calibrated_z_w1_db, 2)}}</td>
-          <td class="num">${{fmtSigned(r.z_w1_delta_db, 2)}}</td>
+          <td class="num">${{fmtSigned(r.z_w1_terrain_vs_flat_db, 2)}}</td>
           <td class="num">${{fmt(r.legacy_sw_w1_ms, 2)}}</td>
+          <td class="num">${{fmt(r.flat_sw_w1_ms, 2)}}</td>
           <td class="num">${{fmt(r.calibrated_sw_w1_ms, 2)}}</td>
-          <td class="num">${{fmtSigned(r.sw_w1_delta_ms, 2)}}</td>
         </tr>
       `).join("");
       wrap.innerHTML = `
@@ -2174,14 +2175,15 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
           <thead>
             <tr>
               <th>Region</th>
-              <th class="num">Beam H (m)</th>
+              <th class="num">Δ Terrain (m)</th>
               <th class="num">2-Way Gain (dB)</th>
               <th class="num">Legacy Z W1</th>
-              <th class="num">4/3-Earth Z W1</th>
-              <th class="num">Δ Z W1</th>
+              <th class="num">Flat 4/3 Z W1</th>
+              <th class="num">3DEP Z W1</th>
+              <th class="num">Δ 3DEP vs Flat</th>
               <th class="num">Legacy SW W1</th>
-              <th class="num">4/3-Earth SW W1</th>
-              <th class="num">Δ SW W1</th>
+              <th class="num">Flat 4/3 SW W1</th>
+              <th class="num">3DEP SW W1</th>
             </tr>
           </thead>
           <tbody>${{rows}}</tbody>
