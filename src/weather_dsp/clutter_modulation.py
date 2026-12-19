@@ -30,6 +30,7 @@ from typing import Any
 
 import numpy as np
 import pyart
+from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
 from scipy.signal import windows as sp_windows
 
 from weather_dsp.clutter_baselines import KDDC_STORM_ROIS, KDDC_WIND_FARM_ROIS
@@ -776,6 +777,87 @@ def _infer_surrounding_weather_stats(
     return z_bg, v_bg, sw_bg
 
 
+def _interpolate_surrounding_weather_fields(
+    kddc_data: dict[str, Any],
+    box: tuple[float, float, float, float],
+    ring_km: float = 6.0,
+    cell_km: float = 1.5,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Zero-leakage spatial boundary interpolation of (Z_dbz, V_ms, SW_ms) across an ROI.
+
+    Strictly uses ONLY clean meteorological gates (rho_hv >= 0.88) located in the
+    surrounding ring *outside* `[x0, x1] x [y0, y1]`, aggregated onto coarse
+    `cell_km` boundary patches and interpolated linearly (with nearest-neighbor
+    convex-hull fallback) onto every polar gate inside the ROI.
+    """
+    x0, x1, y0, y1 = box
+    x = kddc_data["x_km"]
+    y = kddc_data["y_km"]
+    z = kddc_data["reflectivity_dbz"]
+    v = kddc_data["velocity_ms"]
+    sw = kddc_data["spectrum_width_ms"]
+    rho = kddc_data["rho_hv"]
+
+    inner = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
+    outer = (x >= x0 - ring_km) & (x <= x1 + ring_km) & (y >= y0 - ring_km) & (y <= y1 + ring_km)
+    ring = outer & (~inner)
+
+    gx = np.arange(x0 - ring_km, x1 + ring_km + cell_km, cell_km)
+    gy = np.arange(y0 - ring_km, y1 + ring_km + cell_km, cell_km)
+    pts_z: list[tuple[float, float]] = []
+    vals_z: list[float] = []
+    pts_v: list[tuple[float, float]] = []
+    vals_v: list[float] = []
+    pts_sw: list[tuple[float, float]] = []
+    vals_sw: list[float] = []
+
+    for ix in range(len(gx) - 1):
+        for iy in range(len(gy) - 1):
+            cx = 0.5 * (gx[ix] + gx[ix + 1])
+            cy = 0.5 * (gy[iy] + gy[iy + 1])
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                continue  # strictly zero-leakage outside ROI
+            cell = ring & (x >= gx[ix]) & (x < gx[ix + 1]) & (y >= gy[iy]) & (y < gy[iy + 1])
+            if int(np.count_nonzero(cell)) < 3:
+                continue
+            cz = z[cell]
+            crho = rho[cell]
+            cv = v[cell]
+            csw = sw[cell]
+            met = np.isfinite(cz) & ((~np.isfinite(crho)) | (crho >= 0.88))
+            if int(np.count_nonzero(met)) >= 2:
+                pts_z.append((cx, cy))
+                vals_z.append(float(np.median(cz[met])))
+            v_ok = met & np.isfinite(cv)
+            if int(np.count_nonzero(v_ok)) >= 2:
+                pts_v.append((cx, cy))
+                vals_v.append(float(np.median(cv[v_ok])))
+            sw_ok = met & np.isfinite(csw)
+            if int(np.count_nonzero(sw_ok)) >= 2:
+                pts_sw.append((cx, cy))
+                vals_sw.append(float(np.clip(np.median(csw[sw_ok]), 1.0, 4.0)))
+
+    wr, wg = np.nonzero(inner)
+    qpts = np.column_stack([x[wr, wg], y[wr, wg]])
+    z_fallback, v_fallback, sw_fallback = _infer_surrounding_weather_stats(kddc_data, box, ring_km=ring_km)
+
+    def _interp(pts: list[tuple[float, float]], vals: list[float], default: float) -> np.ndarray:
+        if len(pts) < 4 or qpts.size == 0:
+            return np.full(len(wr), default, dtype=np.float64)
+        p_arr = np.asarray(pts, dtype=np.float64)
+        v_arr = np.asarray(vals, dtype=np.float64)
+        lin = LinearNDInterpolator(p_arr, v_arr)(qpts)
+        if np.any(~np.isfinite(lin)):
+            nn = NearestNDInterpolator(p_arr, v_arr)(qpts)
+            lin = np.where(np.isfinite(lin), lin, nn)
+        return np.asarray(lin, dtype=np.float64)
+
+    z_map = _interp(pts_z, vals_z, z_fallback)
+    v_map = _interp(pts_v, vals_v, v_fallback)
+    sw_map = np.clip(_interp(pts_sw, vals_sw, sw_fallback), 1.0, 4.0)
+    return z_map, v_map, sw_map
+
+
 EARTH_RADIUS_M = 6_371_000.0
 EFFECTIVE_EARTH_RADIUS_43_M = (4.0 / 3.0) * EARTH_RADIUS_M
 DEFAULT_WATER_DIELECTRIC_KW2 = 0.93
@@ -885,24 +967,26 @@ def simulate_kddc_clutter_modulated_ppi(
     n_pulses_ppi: int = 64,
     rcs_model: str = "four_thirds_earth_terrain",
     sigma_ref_m2: float = 2.5,
+    bg_mode: str = "spatial_ring_interp",
 ) -> dict[str, Any]:
     """Anchor coherent wind-turbine I/Q directly to USGS turbines on KDDC's polar grid.
 
-    Supports three RCS calibration modes:
-      - ``"four_thirds_earth_terrain"`` (default): Probert-Jones volume reflectivity
-        with 4/3-Earth vertical Gaussian beam integration using real per-turbine
-        USGS 3DEP terrain MSL elevation relative to KDDC's feedhorn altitude
-        (813.0 m MSL).
-      - ``"four_thirds_earth"``: Flat-ground 4/3-Earth vertical Gaussian beam
-        integration (zero terrain relief) for terrain ablation.
-      - ``"legacy_surrogate"``: Original uncalibrated range/area surrogate
-        (``44.0 + 10*log10((R/54)^2 * (25/r)^0.8)`` dBZ).
+    Supports three RCS calibration modes (``four_thirds_earth_terrain``,
+    ``four_thirds_earth``, ``legacy_surrogate``) and two zero-leakage
+    surrounding-ring background weather modes:
+      - ``"spatial_ring_interp"`` (default): linearly interpolates clean
+        meteorological (Z, V, SW) from surrounding non-ROI boundary patches across
+        the wind farm so storm-edge gradients (e.g., WF4) are preserved without
+        leaking any inside-ROI empirical gates.
+      - ``"constant_ring"``: uniform surrounding-ring median slab (legacy baseline).
     """
     if rcs_model not in ("four_thirds_earth_terrain", "four_thirds_earth", "legacy_surrogate"):
         raise ValueError(
             f"Unknown rcs_model={rcs_model!r}; expected 'four_thirds_earth_terrain', "
             "'four_thirds_earth', or 'legacy_surrogate'"
         )
+    if bg_mode not in ("spatial_ring_interp", "constant_ring"):
+        raise ValueError(f"Unknown bg_mode={bg_mode!r}; expected 'spatial_ring_interp' or 'constant_ring'")
     cfg_full = cfg if cfg is not None else RadarCoherentConfig()
     cfg_ppi = RadarCoherentConfig(
         wavelength_m=cfg_full.wavelength_m,
@@ -994,20 +1078,36 @@ def simulate_kddc_clutter_modulated_ppi(
     roi_turbines_map: dict[str, list[dict[str, Any]]] = {}
     for wf_name, box in KDDC_WIND_FARM_ROIS.items():
         x0, x1, y0, y1 = box
-        z_bg, v_bg, sw_bg = _infer_surrounding_weather_stats(kddc_data, box)
-        bg_stats[wf_name] = {"z_bg_dbz": z_bg, "v_bg_ms": v_bg, "sw_bg_ms": sw_bg}
-
         wmask = roi_masks[wf_name]
         wr, wg = np.nonzero(wmask)
         widx = flat_lookup[wr, wg]
-        p_bg = noise_power_lin * (10.0 ** ((z_bg - z_offset_db) / 10.0))
+
+        if bg_mode == "spatial_ring_interp":
+            z_bg_arr, v_bg_arr, sw_bg_arr = _interpolate_surrounding_weather_fields(kddc_data, box)
+            bg_stats[wf_name] = {
+                "z_bg_dbz": float(np.median(z_bg_arr)) if z_bg_arr.size else 8.0,
+                "z_bg_p10_dbz": float(np.percentile(z_bg_arr, 10)) if z_bg_arr.size else 8.0,
+                "z_bg_p90_dbz": float(np.percentile(z_bg_arr, 90)) if z_bg_arr.size else 8.0,
+                "v_bg_ms": float(np.median(v_bg_arr)) if v_bg_arr.size else 2.0,
+                "sw_bg_ms": float(np.median(sw_bg_arr)) if sw_bg_arr.size else 2.0,
+            }
+            p_bg: float | np.ndarray = noise_power_lin * (10.0 ** ((z_bg_arr - z_offset_db) / 10.0))
+            v_bg_in: float | np.ndarray = v_bg_arr
+            sw_bg_in: float | np.ndarray = sw_bg_arr
+        else:
+            z_bg, v_bg, sw_bg = _infer_surrounding_weather_stats(kddc_data, box)
+            bg_stats[wf_name] = {"z_bg_dbz": z_bg, "v_bg_ms": v_bg, "sw_bg_ms": sw_bg}
+            p_bg = noise_power_lin * (10.0 ** ((z_bg - z_offset_db) / 10.0))
+            v_bg_in = v_bg
+            sw_bg_in = sw_bg
+
         iq_buf[widx] = synthesize_gaussian_iq(
             n_pulses=cfg_ppi.n_pulses,
             prf_hz=cfg_ppi.prf_hz,
             wavelength_m=cfg_ppi.wavelength_m,
             power_lin=p_bg,
-            mean_vel_ms=v_bg,
-            sigma_v_ms=sw_bg,
+            mean_vel_ms=v_bg_in,
+            sigma_v_ms=sw_bg_in,
             n_gates=widx.size,
             seed=int(rng.integers(0, 2**31 - 1)),
         )
@@ -1290,6 +1390,7 @@ def simulate_kddc_clutter_modulated_ppi(
         "daz_deg": daz_deg,
         "dr_km": dr_km,
         "rcs_model": rcs_model,
+        "bg_mode": bg_mode,
         "sigma_ref_m2": float(sigma_ref_m2),
         "beam_height_diagnostics": beam_diag_by_roi,
         "rcs_surrogate_note": (

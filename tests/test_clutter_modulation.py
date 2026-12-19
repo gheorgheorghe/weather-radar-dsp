@@ -11,6 +11,7 @@ from weather_dsp.clutter_modulation import (
     ClutterSceneCube,
     RadarCoherentConfig,
     TurbineParams,
+    _interpolate_surrounding_weather_fields,
     compute_43earth_beam_height_m,
     compute_rdm,
     compute_turbine_beam_weighted_ze_dbz,
@@ -410,3 +411,27 @@ def test_four_thirds_earth_beam_height_and_turbine_ze_weighting():
     )
     assert uphill["g_total_db"] > flat["g_total_db"] > downhill["g_total_db"]
     assert uphill["ze_dbz"] > flat["ze_dbz"] > downhill["ze_dbz"]
+
+
+def test_spatial_ring_interpolation_is_strictly_zero_leakage():
+    """Corrupting every gate inside a wind-farm ROI must not change interpolated background."""
+    from weather_dsp.clutter_baselines import KDDC_WIND_FARM_ROIS
+
+    kddc = load_kddc_empirical_moments(max_range_km=128.0)
+    box = KDDC_WIND_FARM_ROIS["WF4_Spearville_ENE"]
+    z0, v0, sw0 = _interpolate_surrounding_weather_fields(kddc, box)
+
+    # Corrupt all inside-ROI empirical fields to extreme values
+    corrupted = dict(kddc)
+    mask = kddc["roi_masks"]["WF4_Spearville_ENE"]
+    for fld, val in (("reflectivity_dbz", 999.0), ("velocity_ms", -999.0), ("spectrum_width_ms", 99.0)):
+        arr = kddc[fld].copy()
+        arr[mask] = val
+        corrupted[fld] = arr
+
+    z1, v1, sw1 = _interpolate_surrounding_weather_fields(corrupted, box)
+    assert np.array_equal(z0, z1)
+    assert np.array_equal(v0, v1)
+    assert np.array_equal(sw0, sw1)
+    # Must capture genuine spatial storm gradient across WF4 (> 8 dB p90-p10 span)
+    assert float(np.percentile(z0, 90) - np.percentile(z0, 10)) > 8.0

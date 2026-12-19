@@ -1026,9 +1026,9 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
           </div>
         </div>
         <div id="postGmapTableWrap" class="table-wrap"></div>
-        <h3 style="margin: 22px 0 6px; font-size: 16px;">Four-Thirds-Earth &amp; USGS 3DEP Terrain Calibration Ablation</h3>
+        <h3 style="margin: 22px 0 6px; font-size: 16px;">Four-Thirds-Earth, USGS 3DEP Terrain &amp; Spatial Background Ablation</h3>
         <p class="lead" style="margin-bottom: 8px;">
-          Per-turbine terrain elevations adjust two-way Gaussian beam weighting across the Kansas High Plains slope, testing how local ridge height affects reflectivity and spectrum width.
+          This four-stage ablation tracks reflectivity and spectrum-width alignment from the legacy surrogate through terrain-weighted beam geometry and zero-leakage spatial boundary weather interpolation.
         </p>
         <div id="rcsAblationWrap" class="table-wrap"></div>
       </div>
@@ -2160,14 +2160,14 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
         <tr>
           <td class="mono">${{esc(roi)}}</td>
           <td class="num">${{fmtSigned(r.terrain_delta_m, 1)}}</td>
-          <td class="num">${{fmt(r.two_way_beam_gain_db, 2)}}</td>
           <td class="num">${{fmt(r.legacy_z_w1_db, 2)}}</td>
           <td class="num">${{fmt(r.flat_z_w1_db, 2)}}</td>
-          <td class="num">${{fmt(r.calibrated_z_w1_db, 2)}}</td>
-          <td class="num">${{fmtSigned(r.z_w1_terrain_vs_flat_db, 2)}}</td>
+          <td class="num">${{fmt(r.terrain_const_z_w1_db, 2)}}</td>
+          <td class="num"><strong>${{fmt(r.calibrated_z_w1_db, 2)}}</strong></td>
+          <td class="num">${{fmtSigned(r.z_w1_spatial_vs_const_db, 2)}}</td>
           <td class="num">${{fmt(r.legacy_sw_w1_ms, 2)}}</td>
-          <td class="num">${{fmt(r.flat_sw_w1_ms, 2)}}</td>
-          <td class="num">${{fmt(r.calibrated_sw_w1_ms, 2)}}</td>
+          <td class="num">${{fmt(r.terrain_const_sw_w1_ms, 2)}}</td>
+          <td class="num"><strong>${{fmt(r.calibrated_sw_w1_ms, 2)}}</strong></td>
         </tr>
       `).join("");
       wrap.innerHTML = `
@@ -2176,14 +2176,14 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
             <tr>
               <th>Region</th>
               <th class="num">Δ Terrain (m)</th>
-              <th class="num">2-Way Gain (dB)</th>
               <th class="num">Legacy Z W1</th>
               <th class="num">Flat 4/3 Z W1</th>
-              <th class="num">3DEP Z W1</th>
-              <th class="num">Δ 3DEP vs Flat</th>
+              <th class="num">3DEP Const Z W1</th>
+              <th class="num">3DEP Spatial Z W1</th>
+              <th class="num">Δ Spatial vs Const</th>
               <th class="num">Legacy SW W1</th>
-              <th class="num">Flat 4/3 SW W1</th>
-              <th class="num">3DEP SW W1</th>
+              <th class="num">3DEP Const SW W1</th>
+              <th class="num">3DEP Spatial SW W1</th>
             </tr>
           </thead>
           <tbody>${{rows}}</tbody>

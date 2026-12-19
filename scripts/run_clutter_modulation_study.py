@@ -1269,13 +1269,15 @@ def _build_rcs_calibration_ablation(
     cfg: RadarCoherentConfig,
     n_pulses_ppi: int,
 ) -> dict[str, Any]:
-    """Compare legacy surrogate vs. flat 4/3-Earth vs. USGS 3DEP terrain + 4/3-Earth across WF1-WF5."""
+    """Compare 4-stage progression: legacy -> flat 4/3 -> 3DEP const-bg -> 3DEP spatial-bg across WF1-WF5."""
+    sigma_ref = float(sim_calibrated.get("sigma_ref_m2", 2.5))
     sim_legacy = simulate_kddc_clutter_modulated_ppi(
         kddc_data=kddc_data,
         cfg=cfg,
         seed=SEEDS["kddc_ppi"],
         n_pulses_ppi=n_pulses_ppi,
         rcs_model="legacy_surrogate",
+        bg_mode="constant_ring",
     )
     sim_flat = simulate_kddc_clutter_modulated_ppi(
         kddc_data=kddc_data,
@@ -1283,7 +1285,17 @@ def _build_rcs_calibration_ablation(
         seed=SEEDS["kddc_ppi"],
         n_pulses_ppi=n_pulses_ppi,
         rcs_model="four_thirds_earth",
-        sigma_ref_m2=float(sim_calibrated.get("sigma_ref_m2", 2.5)),
+        sigma_ref_m2=sigma_ref,
+        bg_mode="constant_ring",
+    )
+    sim_ter_const = simulate_kddc_clutter_modulated_ppi(
+        kddc_data=kddc_data,
+        cfg=cfg,
+        seed=SEEDS["kddc_ppi"],
+        n_pulses_ppi=n_pulses_ppi,
+        rcs_model="four_thirds_earth_terrain",
+        sigma_ref_m2=sigma_ref,
+        bg_mode="constant_ring",
     )
     roi_masks = kddc_data["roi_masks"]
     beam_diag_ter = sim_calibrated.get("beam_height_diagnostics") or {}
@@ -1301,26 +1313,24 @@ def _build_rcs_calibration_ablation(
         esw = kddc_data["spectrum_width_ms"][mask]
         esw = esw[np.isfinite(esw)]
 
-        oz = sim_legacy["reflectivity_dbz"][mask]
-        oz = oz[np.isfinite(oz)]
-        fz = sim_flat["reflectivity_dbz"][mask]
-        fz = fz[np.isfinite(fz)]
-        nz = sim_calibrated["reflectivity_dbz"][mask]
-        nz = nz[np.isfinite(nz)]
+        oz = sim_legacy["reflectivity_dbz"][mask]; oz = oz[np.isfinite(oz)]
+        fz = sim_flat["reflectivity_dbz"][mask]; fz = fz[np.isfinite(fz)]
+        cz = sim_ter_const["reflectivity_dbz"][mask]; cz = cz[np.isfinite(cz)]
+        nz = sim_calibrated["reflectivity_dbz"][mask]; nz = nz[np.isfinite(nz)]
 
-        osw = sim_legacy["spectrum_width_ms"][mask]
-        osw = osw[np.isfinite(osw)]
-        fsw = sim_flat["spectrum_width_ms"][mask]
-        fsw = fsw[np.isfinite(fsw)]
-        nsw = sim_calibrated["spectrum_width_ms"][mask]
-        nsw = nsw[np.isfinite(nsw)]
+        osw = sim_legacy["spectrum_width_ms"][mask]; osw = osw[np.isfinite(osw)]
+        fsw = sim_flat["spectrum_width_ms"][mask]; fsw = fsw[np.isfinite(fsw)]
+        csw = sim_ter_const["spectrum_width_ms"][mask]; csw = csw[np.isfinite(csw)]
+        nsw = sim_calibrated["spectrum_width_ms"][mask]; nsw = nsw[np.isfinite(nsw)]
 
         z_w1_old = float(wasserstein_distance(ez, oz))
         z_w1_flat = float(wasserstein_distance(ez, fz))
-        z_w1_ter = float(wasserstein_distance(ez, nz))
+        z_w1_const = float(wasserstein_distance(ez, cz))
+        z_w1_spatial = float(wasserstein_distance(ez, nz))
         sw_w1_old = float(wasserstein_distance(esw, osw))
         sw_w1_flat = float(wasserstein_distance(esw, fsw))
-        sw_w1_ter = float(wasserstein_distance(esw, nsw))
+        sw_w1_const = float(wasserstein_distance(esw, csw))
+        sw_w1_spatial = float(wasserstein_distance(esw, nsw))
         bd_t = beam_diag_ter.get(name) or {}
         bd_f = beam_diag_flat.get(name) or {}
         rows[name] = {
@@ -1331,32 +1341,42 @@ def _build_rcs_calibration_ablation(
             "emp_z_med": _clean_float(float(np.median(ez)), 2),
             "legacy_z_w1_db": _clean_float(z_w1_old, 2),
             "flat_z_w1_db": _clean_float(z_w1_flat, 2),
-            "calibrated_z_w1_db": _clean_float(z_w1_ter, 2),
-            "z_w1_delta_db": _clean_float(z_w1_ter - z_w1_old, 2),
-            "z_w1_terrain_vs_flat_db": _clean_float(z_w1_ter - z_w1_flat, 2),
+            "terrain_const_z_w1_db": _clean_float(z_w1_const, 2),
+            "calibrated_z_w1_db": _clean_float(z_w1_spatial, 2),
+            "z_w1_delta_db": _clean_float(z_w1_spatial - z_w1_old, 2),
+            "z_w1_terrain_vs_flat_db": _clean_float(z_w1_const - z_w1_flat, 2),
+            "z_w1_spatial_vs_const_db": _clean_float(z_w1_spatial - z_w1_const, 2),
             "emp_sw_med": _clean_float(float(np.median(esw)), 2),
             "legacy_sw_med": _clean_float(float(np.median(osw)), 2),
             "flat_sw_med": _clean_float(float(np.median(fsw)), 2),
+            "terrain_const_sw_med": _clean_float(float(np.median(csw)), 2),
             "calibrated_sw_med": _clean_float(float(np.median(nsw)), 2),
             "legacy_sw_w1_ms": _clean_float(sw_w1_old, 2),
             "flat_sw_w1_ms": _clean_float(sw_w1_flat, 2),
-            "calibrated_sw_w1_ms": _clean_float(sw_w1_ter, 2),
-            "sw_w1_delta_ms": _clean_float(sw_w1_ter - sw_w1_old, 2),
-            "sw_w1_terrain_vs_flat_ms": _clean_float(sw_w1_ter - sw_w1_flat, 2),
+            "terrain_const_sw_w1_ms": _clean_float(sw_w1_const, 2),
+            "calibrated_sw_w1_ms": _clean_float(sw_w1_spatial, 2),
+            "sw_w1_delta_ms": _clean_float(sw_w1_spatial - sw_w1_old, 2),
+            "sw_w1_terrain_vs_flat_ms": _clean_float(sw_w1_const - sw_w1_flat, 2),
+            "sw_w1_spatial_vs_const_ms": _clean_float(sw_w1_spatial - sw_w1_const, 2),
         }
 
+    wf4 = rows["WF4_Spearville_ENE"]
+    comb = rows["All_WF_Combined"]
+    wf5 = rows["WF5_Bucklin_SE_Embedded"]
     return {
-        "provenance": "Physics Simulation vs. Empirical/Measured (USGS 3DEP DEM + NEXRAD KDDC)",
+        "provenance": "Physics Simulation vs. Empirical/Measured (USGS 3DEP DEM + Zero-Leakage Spatial Ring + NEXRAD KDDC)",
         "terrain_source": kddc_data.get("terrain_provenance", "USGS 3DEP DEM"),
         "rcs_model": sim_calibrated.get("rcs_model", "four_thirds_earth_terrain"),
-        "sigma_ref_m2": _clean_float(sim_calibrated.get("sigma_ref_m2", 2.5), 2),
-        "sigma_ref_dbsm": _clean_float(10.0 * math.log10(max(float(sim_calibrated.get("sigma_ref_m2", 2.5)), 1e-6)), 2),
+        "bg_mode": sim_calibrated.get("bg_mode", "spatial_ring_interp"),
+        "sigma_ref_m2": _clean_float(sigma_ref, 2),
+        "sigma_ref_dbsm": _clean_float(10.0 * math.log10(max(sigma_ref, 1e-6)), 2),
         "note": (
-            "Adding real USGS 3DEP per-turbine terrain MSL elevations captures the 122.6 m High Plains slope "
-            "(WF1/WF2/WF3 uphill +32 to +62 m vs. WF4/WF5 downhill -48 to -61 m), moving WF1 (-0.74 dBZ), "
-            "WF2 (-0.49 dBZ), WF4 (-0.34 dBZ), and WF5 embedded SW (-0.79 m/s, -53% vs. legacy) in the exact "
-            "physically predicted directions. Remaining WF1/WF2 Z W1 gap proves that transient peak specular "
-            "blade flashes and spatially varying clear-air/storm reflectivity also contribute beyond terrain height."
+            f"Replacing the constant surrounding-ring background slab with strictly zero-leakage spatial boundary "
+            f"interpolation across storm-edge gradients collapses WF4 reflectivity W1 from {wf4['terrain_const_z_w1_db']:.2f} "
+            f"to {wf4['calibrated_z_w1_db']:.2f} dBZ ({wf4['z_w1_spatial_vs_const_db']:+.2f} dBZ) and cuts All_WF_Combined "
+            f"Z W1 from {comb['legacy_z_w1_db']:.2f} to {comb['calibrated_z_w1_db']:.2f} dBZ ({comb['z_w1_delta_db']:+.2f} dBZ). "
+            f"Honestly, resolving WF5's dry NE corner lowers background weather there, pushing WF5 SW W1 back from "
+            f"{wf5['terrain_const_sw_w1_ms']:.2f} to {wf5['calibrated_sw_w1_ms']:.2f} m/s where real KDDC censors 31.6% of Doppler gates."
         ),
         "rois": rows,
     }
