@@ -237,17 +237,49 @@ def build_v2_catalog() -> tuple[VolumeSpec, ...]:
     val_vols = tuple(v for v in DATASET_CATALOG if v.split == "val")
     test_vols = tuple(v for v in DATASET_CATALOG if v.split == "test")
     catalog = existing_train + V2_EXPANSION_VOLUMES + val_vols + test_vols
-    verify_v2_catalog_disjointness(catalog)
+    verify_v2_catalog_disjointness(catalog, expected_train=17)
     return catalog
 
 
-def verify_v2_catalog_disjointness(catalog: tuple[VolumeSpec, ...]) -> None:
+def build_national_v3_catalog(
+    catalog_json: Path = ROOT / "data" / "external" / "nexrad_national_catalog_v3.json",
+) -> tuple[VolumeSpec, ...]:
+    """Assemble the 66-sweep national v3 catalog (62 train, 2 val, 2 test), strictly excluding KDYX."""
+    payload = json.loads(Path(catalog_json).read_text(encoding="utf-8"))
+    extra = tuple(
+        VolumeSpec(
+            volume_id=str(item["volume_id"]),
+            split="train",
+            site=str(item["site"]),
+            event_date=str(item["event_date"]),
+            s3_key=str(item["s3_key"]),
+            description=str(item["description"]),
+            storm_type=str(item["storm_type"]),
+            eval_lim_km=float(item.get("eval_lim_km", 120.0)),
+        )
+        for item in payload["v3_national_expansion_volumes"]
+    )
+    existing_train = tuple(v for v in DATASET_CATALOG if v.split == "train")
+    val_vols = tuple(v for v in DATASET_CATALOG if v.split == "val")
+    test_vols = tuple(v for v in DATASET_CATALOG if v.split == "test")
+    train_vols = existing_train + V2_EXPANSION_VOLUMES + extra
+    catalog = train_vols + val_vols + test_vols
+    verify_v2_catalog_disjointness(catalog, expected_train=len(train_vols))
+    return catalog
+
+
+def verify_v2_catalog_disjointness(
+    catalog: tuple[VolumeSpec, ...],
+    expected_train: int = 17,
+) -> None:
     """Assert strict site, volume_id, archive-key, and cross-split event-date disjointness."""
     by_split: dict[str, list[VolumeSpec]] = {"train": [], "val": [], "test": []}
     all_ids: set[str] = set()
     all_sites: set[str] = set()
 
     for spec in catalog:
+        if spec.site == "KDYX":
+            raise ValueError("Blind zero-shot test site KDYX must never appear in train/val/test catalogs")
         if spec.volume_id in all_ids:
             raise ValueError(f"Duplicate volume_id in v2 catalog: {spec.volume_id}")
         if spec.site in all_sites:
@@ -256,9 +288,10 @@ def verify_v2_catalog_disjointness(catalog: tuple[VolumeSpec, ...]) -> None:
         all_sites.add(spec.site)
         by_split[spec.split].append(spec)
 
-    if len(by_split["train"]) != 17 or len(by_split["val"]) != 2 or len(by_split["test"]) != 2:
+    if len(by_split["train"]) != expected_train or len(by_split["val"]) != 2 or len(by_split["test"]) != 2:
         raise ValueError(
-            f"Expected 17/2/2 splits, got {len(by_split['train'])}/{len(by_split['val'])}/{len(by_split['test'])}"
+            f"Expected {expected_train}/2/2 splits, got "
+            f"{len(by_split['train'])}/{len(by_split['val'])}/{len(by_split['test'])}"
         )
 
     if {v.volume_id for v in by_split["val"]} != {"klsx_quadstate_2021", "klbb_matador_2023"}:
@@ -1214,10 +1247,11 @@ def build_v2_datasets(
     out_dir: Path = ROOT / "data" / "processed" / "patches_v2",
     base_seed: int = 2026,
     max_train_clutter_patches: int = 780,
+    catalog: tuple[VolumeSpec, ...] | None = None,
 ) -> dict:
-    """Build all v2 multi-band attenuation & KDDC-calibrated wide-azimuth clutter shards."""
+    """Build all v2/v3 multi-band attenuation & KDDC-calibrated wide-azimuth clutter shards."""
     t0 = time.perf_counter()
-    catalog = build_v2_catalog()
+    catalog = build_v2_catalog() if catalog is None else catalog
     out_dir.mkdir(parents=True, exist_ok=True)
 
     att_records: dict[str, list[AttenuationV2SweepRecord]] = {"train": [], "val": [], "test": []}
@@ -1535,16 +1569,23 @@ def parse_args() -> argparse.Namespace:
         default=780,
         help="Soft cap on train clutter patches (always keeps all clutter/TDS patches).",
     )
+    parser.add_argument(
+        "--national-v3",
+        action="store_true",
+        help="Use the 66-volume national CONUS v3 catalog (62 train / 2 val / 2 test) instead of the 21-volume v2 catalog.",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    catalog = build_national_v3_catalog() if args.national_v3 else build_v2_catalog()
     build_v2_datasets(
         sweeps_dir=args.sweeps_dir,
         out_dir=args.out_dir,
         base_seed=args.seed,
         max_train_clutter_patches=args.max_train_clutter_patches,
+        catalog=catalog,
     )
 
 
