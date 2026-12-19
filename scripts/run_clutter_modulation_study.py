@@ -1140,18 +1140,34 @@ def _run_post_gmap_hypothesis_test(
     # Build candid summary note reflecting measured GMAP effect on both Z and SW
     sw_effect = ""
     if comb_rsw_med is not None and comb_gsw_med is not None and comb_esw_med is not None:
+        gap_raw_abs = abs(comb_rsw_med - comb_esw_med)
+        gap_gmap_abs = abs(comb_gsw_med - comb_esw_med)
+        gap_verb = "narrowing" if gap_gmap_abs < gap_raw_abs else "widening"
+        wf5_meds = roi_medians.get("WF5_Bucklin_SE_Embedded") or {}
+        wf5_clause = ""
+        if (
+            wf5_meds.get("sim_raw_sw_med") is not None
+            and wf5_meds.get("sim_gmap_sw_med") is not None
+            and wf5_meds.get("emp_sw_med") is not None
+        ):
+            wf5_clause = (
+                f" On embedded WF5, however, GMAP increases SW from {wf5_meds['sim_raw_sw_med']:.2f} "
+                f"to {wf5_meds['sim_gmap_sw_med']:.2f} m/s vs. empirical {wf5_meds['emp_sw_med']:.2f} m/s, "
+                f"widening the embedded-storm divergence."
+            )
         if comb_gsw_med > comb_rsw_med:
             sw_effect = (
-                f"However, removing stationary DC tower power exposes broadband spinning-blade "
-                f"flashes and increases combined synthetic median SW from {comb_rsw_med:.2f} to "
+                f"Removing stationary DC tower power exposes broadband spinning-blade flashes and "
+                f"increases combined synthetic median SW from {comb_rsw_med:.2f} to "
                 f"{comb_gsw_med:.2f} m/s (toward the uniform-spectrum ceiling v_a/sqrt(3) = "
-                f"{cfg.v_nyquist_ms / math.sqrt(3.0):.2f} m/s), widening the gap vs. empirical "
-                f"KDDC ({comb_esw_med:.2f} m/s)."
+                f"{cfg.v_nyquist_ms / math.sqrt(3.0):.2f} m/s), {gap_verb} the aggregate gap vs. "
+                f"empirical KDDC ({comb_esw_med:.2f} m/s).{wf5_clause}"
             )
         else:
             sw_effect = (
                 f"Combined synthetic median SW shifts from {comb_rsw_med:.2f} to "
-                f"{comb_gsw_med:.2f} m/s vs. empirical KDDC ({comb_esw_med:.2f} m/s)."
+                f"{comb_gsw_med:.2f} m/s vs. empirical KDDC ({comb_esw_med:.2f} m/s), "
+                f"{gap_verb} the aggregate gap.{wf5_clause}"
             )
     z_effect = ""
     if comb_rz_med is not None and comb_gz_med is not None and comb_ez_med is not None:
@@ -1352,9 +1368,33 @@ def run_study(fast: bool = False, cli_command: str | None = None) -> dict[str, A
         fast=fast,
     )
 
+    # Headline KPI numeric scalars for exact verify_metrics.py data-metric bindings
+    vel_zero = next(
+        (p for p in sweeps["weather_vel_sweep"] if abs(float(p["weather_vel_ms"])) < 1e-6),
+        sweeps["weather_vel_sweep"][0],
+    )
+    gmap_zero_bias = float(vel_zero["methods"]["gmap_spectral"]["weather_power_bias_db"])
+    mti3_zero_bias = float(vel_zero["methods"]["mti_3pulse"]["weather_power_bias_db"])
+    yaw_sorted = sorted(sweeps["turbine_yaw_sweep"], key=lambda p: float(p["yaw_deg"]))
+    gmap_ca_yaw0 = float(yaw_sorted[0]["methods"]["gmap_spectral"]["clutter_attenuation_db"])
+    gmap_ca_yaw90 = float(yaw_sorted[-1]["methods"]["gmap_spectral"]["clutter_attenuation_db"])
+    kddc_real = falsification_audit["kddc_comparison"]["real_moments"]
+    real_wf_sw_med = float(kddc_real["All_WF_Combined"]["spectrum_width_ms"]["median"])
+    real_sc_sw_med = float(kddc_real["Central_Tornadic_Supercell"]["spectrum_width_ms"]["median"])
+    headline_kpis = {
+        "gmap_zero_vel_advantage_db": round(gmap_zero_bias - mti3_zero_bias, 2),
+        "gmap_zero_vel_bias_db": round(gmap_zero_bias, 2),
+        "mti3_zero_vel_bias_db": round(mti3_zero_bias, 2),
+        "gmap_turbine_ca_collapse_db": round(gmap_ca_yaw90 - gmap_ca_yaw0, 2),
+        "gmap_turbine_ca_yaw0_db": round(gmap_ca_yaw0, 2),
+        "gmap_turbine_ca_yaw90_db": round(gmap_ca_yaw90, 2),
+        "kddc_wf_supercell_sw_gap_ms": round(real_wf_sw_med - real_sc_sw_med, 2),
+    }
+
     payload = {
         "receipt": receipt,
         "radar_config": _build_radar_config_dict(cfg),
+        "headline_kpis": headline_kpis,
         "falsification_audit": falsification_audit,
         "sweeps": sweeps,
         "serial_benchmarks": serial_benchmarks,

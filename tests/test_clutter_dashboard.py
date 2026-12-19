@@ -464,7 +464,8 @@ def test_dashboard_build_and_standards(tmp_path: Path) -> None:
     # 7c. Batch B polish, provenance, favicon, data-metric & scorecard regressions
     assert 'rel="icon" type="image/svg+xml"' in html_text
     assert "flex-shrink: 0;" in html_text
-    assert 'data-metric="falsification_audit.overall_physics_pass"' in html_text
+    assert 'data-metric="falsification_audit.n_passed"' in html_text
+    assert 'data-metric="headline_kpis.gmap_zero_vel_advantage_db"' in html_text
     assert 'data-metric="serial_benchmarks.methods.gmap_spectral.us_per_gate"' in html_text
     assert "GMAP Turbine CA Collapse" in html_text
     assert "Broadside Turbine CA Collapse" not in html_text

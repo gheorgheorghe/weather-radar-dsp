@@ -912,28 +912,28 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
       <div class="kpi-grid">
         <div class="kpi-card {gate_cls}">
           <div class="kpi-label">Falsification Physics Gate</div>
-          <div class="kpi-val" data-metric="falsification_audit.overall_physics_pass">{gate_label}</div>
-          <div class="kpi-sub" data-metric="falsification_audit.n_passed">{html.escape(gate_sub)}</div>
+          <div class="kpi-val">{gate_label}</div>
+          <div class="kpi-sub"><span data-metric="falsification_audit.n_passed">{kpi['n_passed']}</span>/{kpi['n_total']} pass · <span data-metric="falsification_audit.n_diagnostic">{kpi['n_diag']}</span> diagnostic · <span data-metric="falsification_audit.n_failed">{kpi['n_failed']}</span> fail</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">GMAP vs MTI-3 Zero-Vel Adv.</div>
-          <div class="kpi-val" data-metric="sweeps.weather_vel_sweep.0.methods.gmap_spectral.weather_power_bias_db">{html.escape(zero_adv_str)}</div>
-          <div class="kpi-sub" data-metric="sweeps.weather_vel_sweep.0.methods.mti_3pulse.weather_power_bias_db">{html.escape(zero_adv_sub)}</div>
+          <div class="kpi-val" data-metric="headline_kpis.gmap_zero_vel_advantage_db">{html.escape(zero_adv_str)}</div>
+          <div class="kpi-sub">GMAP <span data-metric="headline_kpis.gmap_zero_vel_bias_db">{html.escape(_fmt(kpi['gmap_zero_bias_db'], 1, 'dB'))}</span> vs MTI-3 <span data-metric="headline_kpis.mti3_zero_vel_bias_db">{html.escape(_fmt(kpi['mti3_zero_bias_db'], 1, 'dB'))}</span></div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">GMAP Turbine CA Collapse</div>
-          <div class="kpi-val" data-metric="sweeps.turbine_yaw_sweep.0.methods.gmap_spectral.clutter_attenuation_db">{html.escape(ca_col_str)}</div>
-          <div class="kpi-sub">{html.escape(ca_col_sub)}</div>
+          <div class="kpi-val" data-metric="headline_kpis.gmap_turbine_ca_collapse_db">{html.escape(ca_col_str)}</div>
+          <div class="kpi-sub">Yaw 0° <span data-metric="headline_kpis.gmap_turbine_ca_yaw0_db">{html.escape(_fmt(kpi['ca_yaw0_db'], 1, 'dB'))}</span> → 90° <span data-metric="headline_kpis.gmap_turbine_ca_yaw90_db">{html.escape(_fmt(kpi['ca_yaw90_db'], 1, 'dB'))}</span></div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">KDDC WF vs Supercell SW Gap</div>
-          <div class="kpi-val" data-metric="falsification_audit.kddc_comparison.real_moments.All_WF_Combined.spectrum_width_ms.median">{html.escape(sw_sep_str)}</div>
-          <div class="kpi-sub" data-metric="falsification_audit.kddc_comparison.real_moments.Central_Tornadic_Supercell.spectrum_width_ms.median">{html.escape(sw_sep_sub)}</div>
+          <div class="kpi-val" data-metric="headline_kpis.kddc_wf_supercell_sw_gap_ms">{html.escape(sw_sep_str)}</div>
+          <div class="kpi-sub">KDDC WF <span data-metric="falsification_audit.kddc_comparison.real_moments.All_WF_Combined.spectrum_width_ms.median">{html.escape(_fmt(kpi['real_wf_sw'], 2))}</span> vs Supercell <span data-metric="falsification_audit.kddc_comparison.real_moments.Central_Tornadic_Supercell.spectrum_width_ms.median">{html.escape(_fmt(kpi['real_sc_sw'], 2))}</span> · Sim {html.escape(_fmt(kpi['sim_sw_gap'], 2, signed=True))}</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">GMAP Serial Latency &amp; Cost</div>
           <div class="kpi-val" data-metric="serial_benchmarks.methods.gmap_spectral.us_per_gate">{html.escape(gmap_lat_str)}</div>
-          <div class="kpi-sub" data-metric="serial_benchmarks.methods.gmap_spectral.flops_per_gate">{html.escape(gmap_lat_sub)}</div>
+          <div class="kpi-sub">{html.escape(_fmt_flops(kpi['gmap_flops']))} · <span data-metric="serial_benchmarks.methods.gmap_spectral.peak_mem_kb">{html.escape(_fmt(kpi['gmap_mem_kb'], 1, 'KB'))}</span> peak</div>
         </div>
       </div>
     </section>
