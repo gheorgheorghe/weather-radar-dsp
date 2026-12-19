@@ -127,11 +127,15 @@ def test_full_falsification_audit_all_six_checks() -> None:
         "kddc_moment_validation",
     }
 
-    # Honest failure modes always capture real KDDC split-cut & per-ROI outliers
+    # Honest failure modes always capture remaining real KDDC split-cut & embedded WF5 outliers
     mode_ids = {h["id"] for h in audit["honest_failure_modes"]}
     assert "kddc_split_cut_and_censoring_artifacts" in mode_ids
     assert "wf5_embedded_sw_overprediction_reversal" in mode_ids
-    assert "wf4_reflectivity_wasserstein_gap" in mode_ids
+    # Spatial boundary weather interpolation closes WF4 & aggregate Z reflectivity gaps
+    wf4_z_w1 = audit["kddc_comparison"]["distribution_comparisons"]["WF4_Spearville_ENE"]["reflectivity_dbz"]["wasserstein"]
+    all_z_w1 = audit["kddc_comparison"]["distribution_comparisons"]["All_WF_Combined"]["reflectivity_dbz"]["wasserstein"]
+    assert wf4_z_w1 < 3.5
+    assert all_z_w1 < 3.5
 
     # Per-ROI checks present and Central_Tornadic_Supercell honestly tagged
     check_map = {c["id"]: c for c in audit["checks"]}
