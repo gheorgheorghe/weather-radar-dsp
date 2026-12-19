@@ -1201,6 +1201,12 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
       return v.toFixed(dec) + (suffix ? " " + suffix : "");
     }}
 
+    function fmtSigned(v, dec = 2, suffix = "") {{
+      if (!isFiniteNum(v)) return "—";
+      const sign = v > 0 ? "+" : "";
+      return sign + v.toFixed(dec) + (suffix ? " " + suffix : "");
+    }}
+
     function esc(s) {{
       return String(s === null ? "" : s)
         .replace(/&/g, "&amp;")
