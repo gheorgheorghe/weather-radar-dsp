@@ -127,8 +127,23 @@ def test_full_falsification_audit_all_six_checks() -> None:
         "kddc_moment_validation",
     }
 
-    # Honest failure modes always capture real KDDC split-cut & censoring facts
-    assert len(audit["honest_failure_modes"]) >= 1
+    # Honest failure modes always capture real KDDC split-cut & per-ROI outliers
+    mode_ids = {h["id"] for h in audit["honest_failure_modes"]}
+    assert "kddc_split_cut_and_censoring_artifacts" in mode_ids
+    assert "wf5_embedded_sw_overprediction_reversal" in mode_ids
+    assert "wf4_reflectivity_wasserstein_gap" in mode_ids
+
+    # Per-ROI checks present and Central_Tornadic_Supercell honestly tagged
+    check_map = {c["id"]: c for c in audit["checks"]}
+    for i in range(1, 6):
+        assert f"kddc_wf{i}_reflectivity_dbz_distribution" in check_map
+        assert f"kddc_wf{i}_spectrum_width_ms_distribution" in check_map
+    assert "{" not in check_map["mti_passband_weather_preservation"]["detail"]
+    sc_sim = audit["kddc_comparison"]["sim_moments"]["Central_Tornadic_Supercell"]
+    sc_cmp = audit["kddc_comparison"]["distribution_comparisons"]["Central_Tornadic_Supercell"]
+    assert sc_sim["provenance"] == "Empirical-Seeded Reference"
+    assert sc_cmp["provenance"] == "Empirical-Seeded Reference"
+    assert audit["kddc_comparison"]["sim_moments"]["All_WF_Combined"]["provenance"] == "Physics Simulation"
 
     # Hard physics invariants must pass cleanly
     failures = [c for c in audit["checks"] if c["status"] == "FAIL"]

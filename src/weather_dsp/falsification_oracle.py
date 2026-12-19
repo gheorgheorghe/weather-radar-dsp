@@ -974,6 +974,10 @@ def _audit_mti_baselines(cm: Any, mb: Any, cfg: Any, seed: int) -> list[dict[str
         pass_stats[name] = {"power_bias_db": bias, "vel_rmse_ms": rmse}
         if abs(bias) > 2.0 or rmse >= 0.8:
             pass_ok = False
+    pass_detail = "; ".join(
+        f"{k}: bias={v['power_bias_db']:+.2f} dB, vel_rmse={v['vel_rmse_ms']:.3f} m/s"
+        for k, v in pass_stats.items()
+    )
     checks.append(
         _make_check(
             check_id="mti_passband_weather_preservation",
@@ -988,7 +992,7 @@ def _audit_mti_baselines(cm: Any, mb: Any, cfg: Any, seed: int) -> list[dict[str
                 }
                 for k, v in pass_stats.items()
             },
-            detail=f"Passband weather (v=18 m/s, zero clutter): {pass_stats}.",
+            detail=f"Passband weather (v=18 m/s, zero clutter) — {pass_detail}.",
         )
     )
 
@@ -1103,8 +1107,15 @@ def _audit_kddc_empirical_validation(
         s_mask = sim_masks[rname]
         # Focus synthetic comparison on active clutter/simulated gates inside WF ROIs when present
         sim_active = s_mask & np.isfinite(np.asarray(sim_ppi["spectrum_width_ms"], dtype=np.float64))
-        sim_moments[rname] = {}
-        comparisons[rname] = {}
+        # Central_Tornadic_Supercell is seeded directly from KDDC empirical (Z, V, SW),
+        # so label it honestly as an Empirical-Seeded Reference rather than a forward prediction.
+        roi_prov = (
+            "Empirical-Seeded Reference"
+            if rname == "Central_Tornadic_Supercell"
+            else "Physics Simulation"
+        )
+        sim_moments[rname] = {"provenance": roi_prov}
+        comparisons[rname] = {"provenance": roi_prov}
         for fname, is_vel in field_map:
             real_vals = _masked_values(raw[fname], r_mask)
             sim_vals = _masked_values(sim_ppi[fname], sim_active)
@@ -1159,8 +1170,9 @@ def _audit_kddc_empirical_validation(
                 else None
             ),
             detail=(
-                f"Real KDDC median SW: All_WF={real_wf_sw} vs Supercell={real_sc_sw} m/s; "
-                f"Synthetic median SW: All_WF={sim_wf_sw} vs Supercell={sim_sc_sw} m/s."
+                f"Real KDDC median SW: All_WF={real_wf_sw:.2f} vs Supercell={real_sc_sw:.2f} m/s; "
+                f"Synthetic median SW: All_WF={sim_wf_sw:.2f} (Physics Simulation) vs "
+                f"Supercell={sim_sc_sw:.2f} m/s (Empirical-Seeded Reference, not an independent forecast)."
             ),
         )
     )
@@ -1244,6 +1256,106 @@ def _audit_kddc_empirical_validation(
                     "physical_root_cause": cause,
                 }
             )
+
+    wf5_n_z_pre = real_moments["WF5_Bucklin_SE_Embedded"]["reflectivity_dbz"]["n"]
+    wf5_n_v_pre = real_moments["WF5_Bucklin_SE_Embedded"]["velocity_ms"]["n"]
+    censor_frac_pre = 1.0 - (wf5_n_v_pre / wf5_n_z_pre) if wf5_n_z_pre > 0 else 0.0
+    wf4_x0, wf4_x1, wf4_y0, wf4_y1 = KDDC_WIND_FARM_ROIS["WF4_Spearville_ENE"]
+    wf4_n_turbines = sum(
+        1
+        for t in raw["turbines"]
+        if wf4_x0 <= float(t["x_km"]) <= wf4_x1 and wf4_y0 <= float(t["y_km"]) <= wf4_y1
+    )
+
+    # 6. Per-ROI diagnostic checks (WF1..WF5) so local outliers like WF4 Z and WF5 SW
+    #    reversal are never masked by All_WF_Combined aggregation.
+    per_roi_thresholds = (
+        ("reflectivity_dbz", 5.0, "dBZ"),
+        ("spectrum_width_ms", 1.5, "m/s"),
+    )
+    for rname in KDDC_WIND_FARM_ROIS:
+        r_comp = comparisons[rname]
+        short = rname.split("_", 1)[0].lower()
+        for fname, thresh, unit in per_roi_thresholds:
+            c = r_comp.get(fname)
+            if c is None:
+                continue
+            wdist = float(c["wasserstein"])
+            is_close = wdist <= thresh
+            checks.append(
+                _make_check(
+                    check_id=f"kddc_{short}_{fname}_distribution",
+                    category="kddc_moment_validation",
+                    status="PASS" if is_close else "DIAGNOSTIC_DIVERGENCE",
+                    measured={
+                        "region": rname,
+                        "wasserstein": wdist,
+                        "ks_stat": c["ks_stat"],
+                        "ks_pvalue": c["ks_pvalue"],
+                        "real_median": c["real_median"],
+                        "sim_median": c["sim_median"],
+                        "median_diff_sim_minus_real": c["median_diff_sim_minus_real"],
+                    },
+                    expected_or_bound=f"Wasserstein <= {thresh} {unit} (per-ROI diagnostic band)",
+                    margin=thresh - wdist,
+                    detail=(
+                        f"{rname} {fname}: real med={c['real_median']:.2f} {unit}, "
+                        f"sim med={c['sim_median']:.2f} {unit}, "
+                        f"Wasserstein={wdist:.2f}, KS={c['ks_stat']:.3f}."
+                    ),
+                )
+            )
+            # Explicitly elevate WF5 SW reversal and severe WF4 Z gap into honest_failure_modes
+            is_wf5_sw = rname == "WF5_Bucklin_SE_Embedded" and fname == "spectrum_width_ms" and not is_close
+            is_wf4_z = rname == "WF4_Spearville_ENE" and fname == "reflectivity_dbz" and not is_close
+            if is_wf5_sw:
+                honest_modes.append(
+                    {
+                        "id": "wf5_embedded_sw_overprediction_reversal",
+                        "region": rname,
+                        "field": fname,
+                        "measured_gap": {
+                            "wasserstein": wdist,
+                            "ks_stat": c["ks_stat"],
+                            "real_median": c["real_median"],
+                            "sim_median": c["sim_median"],
+                            "median_diff_sim_minus_real": c["median_diff_sim_minus_real"],
+                            "ratio_sim_to_real": (
+                                c["sim_median"] / c["real_median"] if c["real_median"] > 0 else None
+                            ),
+                        },
+                        "physical_root_cause": (
+                            "Embedded storm weather at WF5 lowers real KDDC median SW to "
+                            f"{c['real_median']:.2f} m/s, but the unattenuated synthetic turbine "
+                            f"model produces {c['sim_median']:.2f} m/s — overpredicting width by "
+                            f"{c['median_diff_sim_minus_real']:+.2f} m/s because storm-echo power "
+                            "dilution, upstream ORDA GMAP filtering, and "
+                            f"{100.0 * censor_frac_pre:.1f}% Doppler censoring "
+                            "are not replicated in the raw forward model."
+                        ),
+                    }
+                )
+            elif is_wf4_z:
+                honest_modes.append(
+                    {
+                        "id": "wf4_reflectivity_wasserstein_gap",
+                        "region": rname,
+                        "field": fname,
+                        "measured_gap": {
+                            "wasserstein": wdist,
+                            "ks_stat": c["ks_stat"],
+                            "real_median": c["real_median"],
+                            "sim_median": c["sim_median"],
+                            "median_diff_sim_minus_real": c["median_diff_sim_minus_real"],
+                        },
+                        "physical_root_cause": (
+                            f"WF4 (Spearville/Ironwood) spans {wf4_n_turbines} dense turbines near the radar "
+                            "without terrain/beam blockage, range-dependent RCS calibration, or "
+                            "upstream operational GMAP clutter attenuation, causing the largest "
+                            f"per-ROI reflectivity Wasserstein gap ({wdist:.2f} dBZ)."
+                        ),
+                    }
+                )
 
     # Always document observed raw KDDC Level-II measurement artifacts quantitatively
     wf5_n_z = real_moments["WF5_Bucklin_SE_Embedded"]["reflectivity_dbz"]["n"]

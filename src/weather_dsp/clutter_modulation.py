@@ -594,13 +594,15 @@ def compute_rdm(
 
     x_fft = np.fft.fft(arr * w_norm[None, :], axis=-1) / math.sqrt(float(n_pulses))
     # Shift and reverse Doppler axis so vel_axis_ms is strictly ascending and
-    # receding v > 0 (fft freq -2*v/lambda) maps directly to +v.
+    # receding v > 0 (baseband DFT freq -2*v/lambda) maps directly to +v.
     x_asc = np.fft.fftshift(x_fft, axes=-1)[:, ::-1]
     vel_axis_ms = (
         -np.fft.fftshift(np.fft.fftfreq(n_pulses, d=1.0 / float(prf_hz)))
         * (float(wavelength_m) / 2.0)
     )[::-1]
-    doppler_hz = 2.0 * vel_axis_ms / float(wavelength_m)
+    # Baseband DFT Doppler frequency: receding v > 0 has negative shift f_d = -2*v/lambda
+    # (consistent with exp(-j*4*pi*v*t/lambda), physics_spec.md, and falsification_oracle.py).
+    doppler_hz = -2.0 * vel_axis_ms / float(wavelength_m)
 
     # Ensure range_km is strictly ascending
     if n_gates > 1 and np.any(np.diff(r_km) < 0.0):
@@ -772,9 +774,15 @@ def simulate_kddc_clutter_modulated_ppi(
     - Maps every real USGS turbine in the ROI onto the KDDC polar grid using its
       reported rotor diameter, injects coherent spinning-blade + tower I/Q with
       azimuth beamwidth smearing and multipath range tails.
-    - Also synthesizes weather-only reference I/Q in the storm ROIs so pulse-pair
+    - Uses a documented range- and swept-area-scaled RCS surrogate
+      (``44.0 + 10*log10((R/54)^2 * (25/r)^0.8)`` dBZ relative to ``z_offset_db = 5.0``)
+      and default ``n_pulses_ppi = 64`` (~1.9x a real WSR-88D 0.5 deg beam dwell of ~34 pulses).
+    - Synthesizes empirical-seeded reference weather I/Q in the storm ROIs so pulse-pair
       spectrum width comparisons against ``Central_Tornadic_Supercell`` are
-      computed identically through the same estimator.
+      computed through the same estimator (tagged ``Empirical-Seeded Reference``).
+    - Captures up to 150 unbiased beam-smeared PPI I/Q gates per wind-farm ROI in
+      ``roi_iq_samples`` (matched ``n_pulses_ppi`` dwell and spatial population) so
+      downstream post-GMAP hypothesis tests run apples-to-apples against the PPI.
     - Produces 3 full-CPI (``cfg.n_pulses``) Range-Doppler Map slices for
       ``WF1_Cimarron_East_WNW``, ``WF4_Spearville_ENE``, and
       ``WF5_Bucklin_SE_Embedded``.
@@ -901,8 +909,9 @@ def simulate_kddc_clutter_modulated_ppi(
             r0 = int(np.argmin(d_az_all))
             g0 = int(np.argmin(np.abs(range_km - t_r_km)))
 
-            # Range-scaled RCS surrogate (~38-52 dBZ typical turbine return at S-band)
-            # Scaled by rotor swept area relative to 54 m reference blade
+            # Documented S-band turbine RCS surrogate (~38-52 dBZ typical return),
+            # scaled by rotor swept area relative to a 54 m reference blade and
+            # range relative to 25 km (uncalibrated relative to z_offset_db = 5.0).
             area_scale = (radius_m / 54.0) ** 2
             range_ref = (25.0 / max(t_r_km, 5.0)) ** 0.8
             turb_z_dbz = 44.0 + 10.0 * math.log10(max(area_scale * range_ref, 0.1))
@@ -985,6 +994,26 @@ def simulate_kddc_clutter_modulated_ppi(
     syn_v[act_r, act_g] = syn_v_flat
     syn_sw[act_r, act_g] = syn_sw_flat
 
+    # Sample unbiased beam-smeared I/Q gates per WF ROI (up to 150 active gates each)
+    # for matched-dwell, matched-population post-GMAP hypothesis testing.
+    max_roi_iq_samples = 150
+    roi_iq_samples: dict[str, np.ndarray] = {}
+    for wf_name in KDDC_WIND_FARM_ROIS:
+        wmask = roi_masks.get(wf_name)
+        if wmask is None:
+            continue
+        wr, wg = np.nonzero(wmask)
+        widx = flat_lookup[wr, wg]
+        widx = widx[(widx >= 0) & valid_active[widx]]
+        if widx.size == 0:
+            roi_iq_samples[wf_name] = np.zeros((0, cfg_ppi.n_pulses), dtype=np.complex128)
+            continue
+        if widx.size > max_roi_iq_samples:
+            chosen = rng.choice(widx, size=max_roi_iq_samples, replace=False)
+        else:
+            chosen = widx
+        roi_iq_samples[wf_name] = iq_buf[chosen].copy()
+
     # 3 representative full-CPI coherent RDM slices anchored to real ROI turbines
     rdm_target_rois = (
         "WF1_Cimarron_East_WNW",
@@ -1038,7 +1067,10 @@ def simulate_kddc_clutter_modulated_ppi(
             iq_c[gi] += tres["iq_total"]
             for td in range(1, tp.multipath_tail_gates + 1):
                 if gi + td < n_slice_gates:
-                    iq_c[gi + td] += tres["iq_total"] * math.sqrt(tp.multipath_decay ** td)
+                    phi_mp = float(rng.uniform(0.0, 2.0 * math.pi))
+                    iq_c[gi + td] += tres["iq_total"] * (
+                        math.sqrt(tp.multipath_decay ** td) * np.exp(1j * phi_mp)
+                    )
 
         nr = rng.standard_normal((n_slice_gates, cfg_full.n_pulses))
         ni = rng.standard_normal((n_slice_gates, cfg_full.n_pulses))
@@ -1067,11 +1099,16 @@ def simulate_kddc_clutter_modulated_ppi(
         "clutter_mask": clutter_mask,
         "turbine_gate_count": turbine_gate_count,
         "roi_masks": roi_masks,
+        "roi_iq_samples": roi_iq_samples,
+        "roi_z_ref_offset_db": z_offset_db,
+        "noise_power_lin": noise_power_lin,
         "rdm_slices": rdm_slices,
         "bg_stats": bg_stats,
         "config": cfg_full,
         "n_pulses_ppi": int(n_pulses_ppi),
         "daz_deg": daz_deg,
         "dr_km": dr_km,
+        "rcs_surrogate_note": "44.0 + 10*log10((R/54)^2 * (25/r)^0.8) dBZ (uncalibrated, z_offset_db=5.0); n_pulses_ppi=64 (~1.9x real 0.5 deg dwell ~34 pulses)",
+        "storm_reference_provenance": "Empirical-Seeded Reference",
         "provenance": "Physics Simulation",
     }

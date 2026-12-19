@@ -114,6 +114,43 @@ def test_api_contract_shapes_and_1d_promotion():
     assert results_2d["mti_3pulse"].iq_filtered.shape == (12, N_PULSES - 2)
     assert results_1d["legendre_reg"].iq_filtered.shape == (1, N_PULSES)
 
+    # Exact peak-relative -3 dB notch half-widths (MTI-2: v_a/2, MTI-3: ~0.636*v_a).
+    assert abs(results_2d["mti_2pulse"].notch_width_ms - V_A / 2.0) < 0.05
+    assert abs(results_2d["mti_3pulse"].notch_width_ms - 20.80) < 0.1
+
+
+def test_cached_legendre_faster_than_elliptic_and_gate_ca_metrics():
+    import time
+
+    wx = _synth_gaussian_iq(128, N_PULSES, 100.0, 12.0, 2.0, seed=101)
+    cl = _synth_gaussian_iq(128, N_PULSES, 100.0 * 10.0 ** 5.0, 0.0, 0.37, seed=102)
+    ns = _synth_noise_iq(128, N_PULSES, 1.0, seed=103)
+
+    # Warm caches first, then verify steady-state Legendre apply < Elliptic IIR apply.
+    apply_legendre_regression_filter(wx, PRF_HZ, WAVELENGTH_M)
+    apply_elliptic_iir_clutter_filter(wx, PRF_HZ, WAVELENGTH_M)
+    t_leg = []
+    t_iir = []
+    for _ in range(10):
+        t0 = time.perf_counter()
+        apply_legendre_regression_filter(wx, PRF_HZ, WAVELENGTH_M)
+        t_leg.append(time.perf_counter() - t0)
+        t0 = time.perf_counter()
+        apply_elliptic_iir_clutter_filter(wx, PRF_HZ, WAVELENGTH_M)
+        t_iir.append(time.perf_counter() - t0)
+    assert float(np.median(t_leg)) < float(np.median(t_iir)), (
+        f"legendre={np.median(t_leg)*1e3:.3f} ms vs elliptic={np.median(t_iir)*1e3:.3f} ms"
+    )
+
+    # High-CSR 50 dB single-realization GMAP stability + per-gate CA percentiles.
+    m = evaluate_clutter_suppression(
+        wx, cl, ns, apply_gmap_spectral_filter, PRF_HZ, WAVELENGTH_M, noise_power_lin=1.0
+    )
+    assert "median_gate_ca_db" in m and "p10_gate_ca_db" in m
+    assert m["clutter_attenuation_db"] > 50.0, f"GMAP CSR=50 CA={m['clutter_attenuation_db']:.2f} dB"
+    assert m["p10_gate_ca_db"] > 45.0, f"GMAP CSR=50 p10={m['p10_gate_ca_db']:.2f} dB"
+    assert m["weather_vel_rmse_ms"] < 2.0, f"GMAP CSR=50 vrmse={m['weather_vel_rmse_ms']:.2f} m/s"
+
 
 def test_zero_signal_and_short_cpi_edge_cases():
     zeros = np.zeros((4, 32), dtype=np.complex128)

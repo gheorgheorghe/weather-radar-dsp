@@ -30,6 +30,8 @@ References
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
+from math import comb
 from typing import Callable
 
 import numpy as np
@@ -120,9 +122,9 @@ def _pulse_pair_moments(
     }
 
 
-def _doppler_window(n_pulses: int, window: str) -> tuple[np.ndarray, float]:
-    """Return power-normalized window ``mean(w^2) == 1`` and main-lobe 1-sigma width in bins."""
-    win_name = window.lower()
+@lru_cache(maxsize=64)
+def _cached_doppler_window(n_pulses: int, win_name: str) -> tuple[np.ndarray, float]:
+    """Cached power-normalized window and main-lobe 1-sigma width in FFT bins."""
     if win_name == "rect":
         w_raw = np.ones(n_pulses, dtype=np.float64)
     elif win_name == "hann":
@@ -135,11 +137,12 @@ def _doppler_window(n_pulses: int, window: str) -> tuple[np.ndarray, float]:
         w_raw = signal.windows.blackmanharris(n_pulses, sym=True)
     else:
         raise ValueError(
-            f"Unsupported window '{window}'; expected one of "
+            f"Unsupported window '{win_name}'; expected one of "
             "('rect', 'hann', 'hamming', 'blackman', 'blackman_harris')"
         )
 
-    w_norm = w_raw / np.sqrt(np.mean(w_raw ** 2))
+    w_norm = (w_raw / np.sqrt(np.mean(w_raw ** 2))).astype(np.float64)
+    w_norm.setflags(write=False)
 
     # Measure the exact main-lobe 1-sigma spectral width (in FFT bins) directly
     # from the zero-padded window PSD within the main lobe around DC.
@@ -148,8 +151,6 @@ def _doppler_window(n_pulses: int, window: str) -> tuple[np.ndarray, float]:
     bins = (np.arange(zp, dtype=np.float64) - zp // 2) * (n_pulses / zp)
     center = zp // 2
     peak = spec[center]
-    # Walk outward to the first local minimum (first null) on the positive side.
-    # For a rectangular window the first null is at 1 bin.
     if win_name == "rect":
         sigma_bins = 0.25
     else:
@@ -161,18 +162,37 @@ def _doppler_window(n_pulses: int, window: str) -> tuple[np.ndarray, float]:
         lobe_psd = spec[center - half_span : center + half_span + 1]
         sigma_bins = float(np.sqrt(np.sum(lobe_psd * lobe_bins ** 2) / np.sum(lobe_psd)))
 
-    return w_norm.astype(np.float64), sigma_bins
+    return w_norm, sigma_bins
+
+
+def _doppler_window(n_pulses: int, window: str) -> tuple[np.ndarray, float]:
+    """Return power-normalized window ``mean(w^2) == 1`` and main-lobe 1-sigma width in bins."""
+    return _cached_doppler_window(int(n_pulses), window.lower())
+
+
+@lru_cache(maxsize=64)
+def _cached_gmap_axis(n_pulses: int, window: str, prf_hz: float, wavelength_m: float) -> tuple[np.ndarray, float, np.ndarray, float, float]:
+    """Cached GMAP window, sigma_win_ms, ascending vel_axis_ms, v_a, dv_ms."""
+    w_norm, sigma_win_bins = _cached_doppler_window(n_pulses, window.lower())
+    v_a = _nyquist_velocity_ms(prf_hz, wavelength_m)
+    dv_ms = float(2.0 * v_a / n_pulses)
+    sigma_win_ms = float(sigma_win_bins * dv_ms)
+    vel_axis_ms = (np.fft.fftshift(np.fft.fftfreq(n_pulses, d=1.0 / prf_hz)) * (wavelength_m / 2.0)).astype(np.float64)
+    vel_axis_ms.setflags(write=False)
+    return w_norm, sigma_win_ms, vel_axis_ms, v_a, dv_ms
 
 
 def _notch_halfwidth_ms(vel_axis_pos: np.ndarray, power_resp: np.ndarray, level: float = 0.5) -> float:
-    """Return velocity (m/s) where ``power_resp`` first rises to ``level`` (default -3 dB)."""
-    idx = np.flatnonzero(power_resp >= level)
+    """Return velocity (m/s) where peak-normalized ``power_resp`` first rises to ``level`` (-3 dB)."""
+    max_resp = float(np.max(power_resp))
+    norm_resp = power_resp / max_resp if max_resp > _EPS else power_resp
+    idx = np.flatnonzero(norm_resp >= level)
     if idx.size == 0:
         return float(vel_axis_pos[-1])
     k = int(idx[0])
     if k == 0:
         return float(vel_axis_pos[0])
-    y0, y1 = float(power_resp[k - 1]), float(power_resp[k])
+    y0, y1 = float(norm_resp[k - 1]), float(norm_resp[k])
     x0, x1 = float(vel_axis_pos[k - 1]), float(vel_axis_pos[k])
     if abs(y1 - y0) < _EPS:
         return x1
@@ -274,6 +294,27 @@ def _blackman_dc_residual_db(iq_clutter_2d: np.ndarray, iq_filt_2d: np.ndarray, 
 # ---------------------------------------------------------------------------
 
 
+@lru_cache(maxsize=64)
+def _cached_binomial_mti_design(order: int, prf_hz: float, wavelength_m: float) -> tuple[np.ndarray, float]:
+    """Cached binomial MTI taps (unit white-noise gain) and -3 dB notch half-width."""
+    v_a = _nyquist_velocity_ms(prf_hz, wavelength_m)
+    if order == 1:
+        coeffs = np.array([1.0, -1.0], dtype=np.float64) / np.sqrt(2.0)
+    elif order == 2:
+        coeffs = np.array([1.0, -2.0, 1.0], dtype=np.float64) / np.sqrt(6.0)
+    else:
+        raw = np.array([((-1.0) ** k) * comb(order, k) for k in range(order + 1)], dtype=np.float64)
+        coeffs = raw / np.linalg.norm(raw)
+    coeffs.setflags(write=False)
+
+    # Exact -3 dB notch half-width relative to passband peak (MTI-2: v_a/2, MTI-3: ~0.636*v_a).
+    v_grid = np.linspace(0.0, v_a, 2048)
+    phase = np.exp(-1j * np.outer(np.arange(order + 1, dtype=np.float64), np.pi * v_grid / v_a))
+    h_resp = np.abs(coeffs @ phase) ** 2
+    notch_ms = _notch_halfwidth_ms(v_grid, h_resp, level=0.5)
+    return coeffs, notch_ms
+
+
 def apply_binomial_mti(
     iq: np.ndarray,
     prf_hz: float,
@@ -295,18 +336,7 @@ def apply_binomial_mti(
             f"Need n_pulses > order + 1 ({order + 1}) for MTI order {order}, got {n_pulses}"
         )
 
-    v_a = _nyquist_velocity_ms(prf_hz, wavelength_m)
-
-    # Exact binomial coefficients with alternating signs, normalized for unit white-noise gain.
-    if order == 1:
-        coeffs = np.array([1.0, -1.0], dtype=np.float64) / np.sqrt(2.0)
-    elif order == 2:
-        coeffs = np.array([1.0, -2.0, 1.0], dtype=np.float64) / np.sqrt(6.0)
-    else:
-        from math import comb
-
-        raw = np.array([((-1.0) ** k) * comb(order, k) for k in range(order + 1)], dtype=np.float64)
-        coeffs = raw / np.linalg.norm(raw)
+    coeffs, notch_ms = _cached_binomial_mti_design(int(order), float(prf_hz), float(wavelength_m))
 
     # Valid-mode FIR filtering eliminates zero-padding edge transients.
     n_out = n_pulses - order
@@ -315,13 +345,6 @@ def apply_binomial_mti(
         iq_filt += c * iq_2d[:, k : k + n_out]
 
     moments = _pulse_pair_moments(iq_filt, prf_hz, wavelength_m, noise_power_lin=noise_power_lin)
-
-    # Exact -3 dB notch half-width relative to unity (0 dB) gain.
-    v_grid = np.linspace(0.0, v_a, 2048)
-    # |H(v)|^2 = |sum_k c_k exp(-j * k * pi * v / v_a)|^2
-    phase = np.exp(-1j * np.outer(np.arange(order + 1, dtype=np.float64), np.pi * v_grid / v_a))
-    h_resp = np.abs(coeffs @ phase) ** 2
-    notch_ms = _notch_halfwidth_ms(v_grid, h_resp, level=0.5)
 
     n_taps = order + 1
     flops = int(n_out * (2 * n_taps - 1) * 2 + 6 * n_out)
@@ -350,28 +373,18 @@ def apply_binomial_mti(
 # ---------------------------------------------------------------------------
 
 
-def apply_elliptic_iir_clutter_filter(
-    iq: np.ndarray,
+@lru_cache(maxsize=64)
+def _cached_elliptic_iir_design(
+    n_pulses: int,
     prf_hz: float,
     wavelength_m: float,
-    cutoff_ms: float = 1.5,
-    order: int = 5,
-    stopband_db: float = 50.0,
-    passband_ripple_db: float = 0.5,
-    noise_power_lin: float = 0.0,
-) -> MTIFilterResult:
-    """Apply WSR-88D legacy elliptic high-pass IIR filter with transient suppression.
-
-    Uses Chornoboy (1993) initial-state projection initialization (exact least-squares
-    projection onto the orthogonalized zero-input natural-mode subspace of the SOS
-    filter) so finite-CPI step and slope transients do not degrade stopband depth.
-    For very short CPIs (``N <= 2 * n_sections + 1``), falls back to steady-state
-    ``sosfilt_zi`` step initialization on the first sample.
-    """
-    iq_2d = _as_2d_complex(iq)
-    n_gates, n_pulses = iq_2d.shape
+    cutoff_ms: float,
+    order: int,
+    stopband_db: float,
+    passband_ripple_db: float,
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None, int, float, str]:
+    """Cached normalized SOS coefficients, Chornoboy projection basis, and -3 dB notch."""
     v_a = _nyquist_velocity_ms(prf_hz, wavelength_m)
-
     wn = float(np.clip(cutoff_ms / v_a, 1e-4, 0.49))
     sos = signal.ellip(
         order,
@@ -388,12 +401,11 @@ def apply_elliptic_iir_clutter_filter(
     pb_rms_gain = float(np.sqrt(np.mean(np.abs(h_f[pb_mask]) ** 2)))
     sos = sos.copy()
     sos[0, :3] /= pb_rms_gain
+    # Note: SciPy Cython sosfilt requires a writable memoryview for `sos`.
 
     n_sec = sos.shape[0]
     n_states = 2 * n_sec
     if n_pulses > n_states + 1:
-        # Build zero-input natural-mode response matrix T (n_pulses x 2*n_sec)
-        # and orthonormalize via SVD for exact projection initialization.
         zeros = np.zeros(n_pulses, dtype=np.float64)
         t_mat = np.zeros((n_pulses, n_states), dtype=np.float64)
         col = 0
@@ -405,25 +417,66 @@ def apply_elliptic_iir_clutter_filter(
                 col += 1
         u_mat, svs, _ = np.linalg.svd(t_mat, full_matrices=False)
         rank = int(np.sum(svs > 1e-10 * max(float(svs[0]), _EPS)))
-        q_nat = u_mat[:, :rank]
-
-        y0 = signal.sosfilt(sos, iq_2d, axis=-1)
-        iq_filt = (y0 - (y0 @ q_nat) @ q_nat.T).astype(np.complex128)
+        q_nat = np.ascontiguousarray(u_mat[:, :rank], dtype=np.float64)
+        q_nat.setflags(write=False)
+        zi_base = None
         init_desc = f"Chornoboy projection initialization (rank {rank})"
     else:
-        zi_base = signal.sosfilt_zi(sos)
-        zi = zi_base[:, np.newaxis, :] * iq_2d[:, 0][np.newaxis, :, np.newaxis]
-        iq_filt, _ = signal.sosfilt(sos, iq_2d, axis=-1, zi=zi)
-        iq_filt = iq_filt.astype(np.complex128)
+        q_nat = None
+        zi_base = signal.sosfilt_zi(sos).astype(np.float64)
+        zi_base.setflags(write=False)
         rank = 0
         init_desc = "sosfilt_zi first-sample step initialization"
 
-    moments = _pulse_pair_moments(iq_filt, prf_hz, wavelength_m, noise_power_lin=noise_power_lin)
-
-    # -3 dB notch half-width from actual normalized SOS magnitude response.
     v_grid = (w_f / np.pi) * v_a
     h_pow = np.abs(h_f / pb_rms_gain) ** 2
     notch_ms = _notch_halfwidth_ms(v_grid, h_pow, level=0.5)
+    return sos, q_nat, zi_base, rank, notch_ms, init_desc
+
+
+def apply_elliptic_iir_clutter_filter(
+    iq: np.ndarray,
+    prf_hz: float,
+    wavelength_m: float,
+    cutoff_ms: float = 1.5,
+    order: int = 5,
+    stopband_db: float = 50.0,
+    passband_ripple_db: float = 0.5,
+    noise_power_lin: float = 0.0,
+) -> MTIFilterResult:
+    """Apply WSR-88D legacy elliptic high-pass IIR filter with transient suppression.
+
+    Uses Chornoboy (1993) initial-state projection initialization (exact least-squares
+    projection onto the orthogonalized zero-input natural-mode subspace of the SOS
+    filter) so finite-CPI step and slope transients do not degrade stopband depth.
+    For very short CPIs (``N <= 2 * n_sections + 1``), falls back to steady-state
+    ``sosfilt_zi`` step initialization on the first sample. Filter design and
+    projection basis are cached by CPI/filter parameters for steady-state timing.
+    """
+    iq_2d = _as_2d_complex(iq)
+    n_gates, n_pulses = iq_2d.shape
+
+    sos, q_nat, zi_base, rank, notch_ms, init_desc = _cached_elliptic_iir_design(
+        int(n_pulses),
+        float(prf_hz),
+        float(wavelength_m),
+        float(cutoff_ms),
+        int(order),
+        float(stopband_db),
+        float(passband_ripple_db),
+    )
+
+    n_sec = sos.shape[0]
+    if q_nat is not None:
+        y0 = signal.sosfilt(sos, iq_2d, axis=-1)
+        iq_filt = (y0 - (y0 @ q_nat) @ q_nat.T).astype(np.complex128)
+    else:
+        assert zi_base is not None
+        zi = zi_base[:, np.newaxis, :] * iq_2d[:, 0][np.newaxis, :, np.newaxis]
+        iq_filt, _ = signal.sosfilt(sos, iq_2d, axis=-1, zi=zi)
+        iq_filt = iq_filt.astype(np.complex128)
+
+    moments = _pulse_pair_moments(iq_filt, prf_hz, wavelength_m, noise_power_lin=noise_power_lin)
 
     # Second-order section filtering (~9 real FLOPs/sample/section * 2 for complex) + rank-R projection.
     flops = int(n_pulses * n_sec * 18 + 4 * n_pulses * max(rank, 1) + 6 * n_pulses)
@@ -452,6 +505,34 @@ def apply_elliptic_iir_clutter_filter(
 # ---------------------------------------------------------------------------
 
 
+@lru_cache(maxsize=64)
+def _cached_legendre_design(
+    n_pulses: int,
+    p_ord: int,
+    prf_hz: float,
+    wavelength_m: float,
+) -> tuple[np.ndarray, float, float]:
+    """Cached orthonormal Legendre basis Q, power rescale factor, and -3 dB notch."""
+    k_cols = p_ord + 1
+    v_a = _nyquist_velocity_ms(prf_hz, wavelength_m)
+    t = np.linspace(-1.0, 1.0, n_pulses, dtype=np.float64)
+    vander = np.polynomial.legendre.legvander(t, p_ord)
+    q_basis, _ = np.linalg.qr(vander, mode="reduced")
+    q_basis = np.ascontiguousarray(q_basis, dtype=np.float64)
+    q_basis.setflags(write=False)
+    scale = float(np.sqrt(n_pulses / (n_pulses - k_cols)))
+
+    # Exact average power transfer function across velocity:
+    #   G(v) = (N / (N - K)) * (1 - ||Q^T e(v)||^2 / N)
+    v_grid = np.linspace(0.0, v_a, 1024)
+    n_idx = np.arange(n_pulses, dtype=np.float64)
+    steering = np.exp(-1j * np.outer(n_idx, np.pi * v_grid / v_a))
+    proj_energy = np.sum(np.abs(q_basis.T @ steering) ** 2, axis=0) / n_pulses
+    g_resp = (n_pulses / (n_pulses - k_cols)) * (1.0 - proj_energy)
+    notch_ms = _notch_halfwidth_ms(v_grid, g_resp, level=0.5)
+    return q_basis, scale, notch_ms
+
+
 def apply_legendre_regression_filter(
     iq: np.ndarray,
     prf_hz: float,
@@ -464,7 +545,8 @@ def apply_legendre_regression_filter(
     Constructs a discrete orthonormal polynomial basis ``Q`` of shape
     ``(n_pulses, poly_order + 1)``, projects out the clutter subspace
     ``Y = X - (X @ Q) @ Q.T``, and rescales by ``sqrt(N / (N - K))`` so
-    passband weather and white-noise powers remain unbiased.
+    passband weather and white-noise powers remain unbiased. Basis and notch
+    diagnostics are cached by CPI/order parameters for steady-state timing.
 
     When ``poly_order`` is ``None``, automatically scales the polynomial order
     with CPI length ``N`` per Torres & Zrnić (1999) to maintain an effective
@@ -489,23 +571,12 @@ def apply_legendre_regression_filter(
             f"Need 0 <= poly_order < n_pulses - 1 ({n_pulses - 1}), got {p_ord}"
         )
 
-    t = np.linspace(-1.0, 1.0, n_pulses, dtype=np.float64)
-    vander = np.polynomial.legendre.legvander(t, p_ord)
-    q_basis, _ = np.linalg.qr(vander, mode="reduced")  # (n_pulses, p_ord + 1)
-
-    scale = float(np.sqrt(n_pulses / (n_pulses - k_cols)))
+    q_basis, scale, notch_ms = _cached_legendre_design(
+        int(n_pulses), int(p_ord), float(prf_hz), float(wavelength_m)
+    )
     iq_filt = ((iq_2d - (iq_2d @ q_basis) @ q_basis.T) * scale).astype(np.complex128)
 
     moments = _pulse_pair_moments(iq_filt, prf_hz, wavelength_m, noise_power_lin=noise_power_lin)
-
-    # Exact average power transfer function across velocity:
-    #   G(v) = (N / (N - K)) * (1 - ||Q^T e(v)||^2 / N)
-    v_grid = np.linspace(0.0, v_a, 1024)
-    n_idx = np.arange(n_pulses, dtype=np.float64)
-    steering = np.exp(-1j * np.outer(n_idx, np.pi * v_grid / v_a))  # (N, M)
-    proj_energy = np.sum(np.abs(q_basis.T @ steering) ** 2, axis=0) / n_pulses
-    g_resp = (n_pulses / (n_pulses - k_cols)) * (1.0 - proj_energy)
-    notch_ms = _notch_halfwidth_ms(v_grid, g_resp, level=0.5)
 
     flops = int(4 * n_pulses * k_cols + 8 * n_pulses)
     mem_bytes = int((2 * n_pulses) * 16 + n_pulses * k_cols * 8)
@@ -582,10 +653,19 @@ def _gmap_filter_single_gate(
     flank_ref_raw = float(np.percentile(flank_vals, 75)) if flank_vals.size > 0 else nf_safe
 
     # Trigger clutter removal only when a prominent narrow peak exists at DC relative
-    # to the immediate flanking spectrum and noise floor (6.0x ~ +7.8 dB).
+    # to the immediate flanking spectrum and noise floor (4.5x ~ +6.5 dB).
+    # Also catch high-CSR realizations whose clutter lobe is slightly shifted/broadened
+    # into the inner flank (steep monotonic drop > 12 dB from peak to outer flank).
     flank_ref = max(flank_ref_raw, nf_safe, 1e-12 * max_p)
     noise_ref = max(nf_safe, 1e-12 * max_p)
-    has_clutter = (p_dc > 6.0 * flank_ref) and (p_dc > 2.5 * noise_ref)
+    outer_lo = min(flank_hi + 1, max_half_bins)
+    outer_hi = min(outer_lo + 2, max_half_bins + 2)
+    outer_mask = (abs_bin_dist >= outer_lo) & (abs_bin_dist <= outer_hi)
+    outer_med = float(np.median(psd[outer_mask])) if np.any(outer_mask) else flank_ref_raw
+    steep_dc_drop = (p_dc > 16.0 * max(outer_med, nf_safe, 1e-12 * max_p)) and (
+        p_dc > 2.5 * flank_ref
+    )
+    has_clutter = ((p_dc > 5.0 * flank_ref) or steep_dc_drop) and (p_dc > 2.5 * noise_ref)
     flank_med = float(np.median(flank_vals)) if flank_vals.size > 0 else nf_safe
 
     if not has_clutter:
@@ -623,6 +703,28 @@ def _gmap_filter_single_gate(
     # Ensure contiguous symmetric initial notch up to the furthest flagged bin.
     half_bins = int(np.max(abs_bin_dist[notch_mask]))
     half_bins = min(max(half_bins, 1), max_half_bins)
+    notch_mask = abs_bin_dist <= half_bins
+
+    # Expand past any residual steeply falling clutter skirt before fitting weather
+    # so high-CSR realizations (e.g., 50 dB) do not mistake a -27 dB skirt bin for
+    # a flanking weather peak and interpolate fake power back into DC.
+    while half_bins < max_half_bins:
+        expanded_skirt = False
+        for k, k_out in (
+            (dc - half_bins - 1, dc - half_bins - 2),
+            (dc + half_bins + 1, dc + half_bins + 2),
+        ):
+            if 0 <= k < n_pulses and 0 <= k_out < n_pulses:
+                if (
+                    psd[k] > max(nf_safe * 4.0, 1e-5 * p_dc, 1e-12 * max_p)
+                    and psd[k] > 4.0 * max(psd[k_out], nf_safe, 1e-12 * max_p)
+                ):
+                    expanded_skirt = True
+                    break
+        if expanded_skirt:
+            half_bins += 1
+        else:
+            break
     notch_mask = abs_bin_dist <= half_bins
 
     # Iterative GMAP: fit weather Gaussian from surviving bins, reconstruct notched
@@ -736,14 +838,9 @@ def apply_gmap_spectral_filter(
     """
     iq_2d = _as_2d_complex(iq)
     n_gates, n_pulses = iq_2d.shape
-    v_a = _nyquist_velocity_ms(prf_hz, wavelength_m)
-    dv_ms = float(2.0 * v_a / n_pulses)
-
-    w_norm, sigma_win_bins = _doppler_window(n_pulses, window)
-    sigma_win_ms = float(sigma_win_bins * dv_ms)
-
-    # Exact meteorological sign convention: receding v > 0 lands at +v on ascending axis.
-    vel_axis_ms = np.fft.fftshift(np.fft.fftfreq(n_pulses, d=1.0 / prf_hz)) * (wavelength_m / 2.0)
+    w_norm, sigma_win_ms, vel_axis_ms, v_a, dv_ms = _cached_gmap_axis(
+        int(n_pulses), window.lower(), float(prf_hz), float(wavelength_m)
+    )
     s_spec = np.fft.fftshift(
         np.fft.ifft(iq_2d * w_norm[np.newaxis, :], axis=-1) * np.sqrt(n_pulses),
         axes=-1,
@@ -889,16 +986,14 @@ def evaluate_clutter_suppression(
 
     v_a = _nyquist_velocity_ms(prf_hz, wavelength_m)
     iq_total = w_2d + c_2d + n_2d
-    iq_wx_noisy = w_2d + n_2d
 
     res_total = filter_fn(
         iq_total, prf_hz, wavelength_m, noise_power_lin=noise_power_lin, **filter_kwargs
     )
+    # Pass noise_power_lin consistently to clutter-only evaluation so adaptive
+    # filters (GMAP) use the same noise-floor reference as on the composite scene.
     res_clutter = filter_fn(
-        c_2d, prf_hz, wavelength_m, noise_power_lin=0.0, **filter_kwargs
-    )
-    res_wx_noisy = filter_fn(
-        iq_wx_noisy, prf_hz, wavelength_m, noise_power_lin=noise_power_lin, **filter_kwargs
+        c_2d, prf_hz, wavelength_m, noise_power_lin=noise_power_lin, **filter_kwargs
     )
     res_wx_only = filter_fn(
         w_2d, prf_hz, wavelength_m, noise_power_lin=0.0, **filter_kwargs
@@ -916,11 +1011,25 @@ def evaluate_clutter_suppression(
 
     if p_c_in > _EPS:
         clutter_attenuation_db = float(10.0 * np.log10(p_c_in / max(p_c_out, _EPS)))
+        gate_p_c_in = np.mean(np.abs(c_2d) ** 2, axis=-1)
+        gate_p_c_out = np.mean(np.abs(res_clutter.iq_filtered) ** 2, axis=-1)
+        valid_c = gate_p_c_in > _EPS
+        if np.any(valid_c):
+            gate_ca_db = 10.0 * np.log10(
+                gate_p_c_in[valid_c] / np.maximum(gate_p_c_out[valid_c], _EPS)
+            )
+            median_gate_ca_db = float(np.median(gate_ca_db))
+            p10_gate_ca_db = float(np.percentile(gate_ca_db, 10))
+        else:
+            median_gate_ca_db = clutter_attenuation_db
+            p10_gate_ca_db = clutter_attenuation_db
         zero_doppler_residual_db = _blackman_dc_residual_db(
             c_2d, res_clutter.iq_filtered, prf_hz, wavelength_m, half_band_ms=1.5
         )
     else:
         clutter_attenuation_db = 0.0
+        median_gate_ca_db = 0.0
+        p10_gate_ca_db = 0.0
         zero_doppler_residual_db = 0.0
 
     cn_in = p_c_in + p_n_in
@@ -961,12 +1070,11 @@ def evaluate_clutter_suppression(
         weather_vel_rmse_ms = 0.0
         weather_sw_bias_ms = 0.0
 
-    # Keep res_wx_noisy sanity available if caller inspects moments externally via closure.
-    _ = res_wx_noisy
-
     return {
         "method": res_total.method,
         "clutter_attenuation_db": clutter_attenuation_db,
+        "median_gate_ca_db": median_gate_ca_db,
+        "p10_gate_ca_db": p10_gate_ca_db,
         "improvement_factor_db": improvement_factor_db,
         "weather_power_bias_db": weather_power_bias_db,
         "weather_power_mae_db": weather_power_mae_db,

@@ -72,7 +72,9 @@ def test_sign_convention_tone_pulse_pair_and_rdm():
 
     rdm = compute_rdm(iq, cfg.prf_hz, cfg.wavelength_m, np.array([10.0]), window="rect")
     assert np.all(np.diff(rdm["vel_axis_ms"]) > 0.0)
-    assert np.all(np.diff(rdm["doppler_hz"]) > 0.0)
+    # Baseband DFT Doppler frequency: receding v > 0 maps to negative f_d = -2*v/lambda
+    assert np.all(np.diff(rdm["doppler_hz"]) < 0.0)
+    assert np.allclose(rdm["doppler_hz"], -2.0 * rdm["vel_axis_ms"] / cfg.wavelength_m, rtol=1e-12)
     peak_idx = int(np.argmax(rdm["rdm_lin"][0]))
     v_peak = float(rdm["vel_axis_ms"][peak_idx])
     dv = float(rdm["vel_axis_ms"][1] - rdm["vel_axis_ms"][0])
@@ -334,9 +336,25 @@ def test_kddc_empirical_loader_and_turbine_ppi_simulation():
 
     sim = simulate_kddc_clutter_modulated_ppi(kddc, seed=42, n_pulses_ppi=64)
     assert sim["provenance"] == "Physics Simulation"
+    assert sim["storm_reference_provenance"] == "Empirical-Seeded Reference"
+    assert sim["roi_z_ref_offset_db"] == pytest.approx(5.0)
+    assert sim["noise_power_lin"] == pytest.approx(1.0)
     assert sim["reflectivity_dbz"].shape == kddc["reflectivity_dbz"].shape
     assert int(np.sum(sim["clutter_mask"])) > 200
     assert int(np.sum(sim["turbine_gate_count"])) > 100
+    for wf_key in (
+        "WF1_Cimarron_East_WNW",
+        "WF2_Cimarron_West_WNW",
+        "WF3_Ensign_WSW",
+        "WF4_Spearville_ENE",
+        "WF5_Bucklin_SE_Embedded",
+    ):
+        assert wf_key in sim["roi_iq_samples"]
+        arr = sim["roi_iq_samples"][wf_key]
+        assert arr.dtype == np.complex128
+        assert arr.ndim == 2
+        assert 0 < arr.shape[0] <= 150
+        assert arr.shape[1] == 64
     for rkey in ("WF1_Cimarron_East_WNW", "WF4_Spearville_ENE", "WF5_Bucklin_SE_Embedded"):
         assert rkey in sim["rdm_slices"]
         rdm = sim["rdm_slices"][rkey]

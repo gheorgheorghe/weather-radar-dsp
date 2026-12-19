@@ -27,7 +27,7 @@
 - Pulse-pair mean velocity and spectrum width (Doviak & Zrnić 1993, Ch. 6, Eq. 6.26):
   $$\hat{v} = -\frac{v_a}{\pi}\arg R(1), \qquad \widehat{\sigma}_v = \frac{\sqrt{2}\,v_a}{\pi}\sqrt{\max\!\left(\ln\frac{R(0) - N}{|R(1)|},\,0\right)}$$
   *(Derivation check: $|R(T_s)| = S\exp(-2\pi^2(2\sigma_v/\lambda)^2 T_s^2) = S\exp(-\pi^2\sigma_v^2/(2 v_a^2))$ using $v_a = \lambda/(4T_s)$.)*
-- Ascending Doppler FFT axis ($-v_a \to +v_a$): a receding target ($v > 0$) peaks at $+v$.
+- Ascending Doppler FFT axis ($-v_a \to +v_a$): a receding target ($v > 0$) peaks at $+v$ (note: baseband DFT frequency is $f_d = -2v/\lambda$ matching $\exp(-j 4\pi v t / \lambda)$).
 - Uniform-spectrum saturation limit for pulse-pair SW: $\sigma_{v,\mathrm{unif}} = v_a / \sqrt{3} = \mathbf{18.89\ m/s}$, matching the KDDC V06 encoding ceiling (`SW_max = 19.0 m/s`, `0.5 m/s` step).
 
 ---
@@ -79,17 +79,20 @@ Here $f(\theta)$ is both the **one-way power pattern** and the **two-way field (
 
 ## 4. Three-Blade Wind-Turbine Micro-Doppler Kinematics
 
-Grounded in Isom et al. (2009), Gallardo-Hernando (2010), and Norin (2015), plus the **874 pre-2016 USGS turbines** around KDDC:
+Grounded in Isom et al. (2009), Gallardo-Hernando (2010), and Norin (2015), plus the **874 pre-2016 USGS turbines** around KDDC. Table 4 reports exact empirical `KDDC` `SW` quantiles matching `out/clutter_modulation/metrics.json` (**gate-selection mask:** all valid `sw=1` `SW` gates aligned to the `sw=0` azimuth grid inside each ROI with `range_km <= 128 km`, **no reflectivity threshold**; compare `Z >= 15 dBZ` subsets which shift medians up by `~0.5–1.5 m/s` on sparse farms):
 
-| KDDC Wind-Farm ROI | USGS Count ($n$) | Rotor Diameter $D$ (m) | Blade Length $L=D/2$ (m) | Hub Height $H$ (m) | Real `KDDC` `SW` p50/p75/p90/max (m/s) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `WF1_Cimarron_East_WNW` | `72` | `108.0` | `54.0` | `80.0` | `7.0 / 10.0 / 13.0 / 19.0` |
-| `WF2_Cimarron_West_WNW` | `50` | `108.0` | `54.0` | `80.0` | `7.5 / 9.5 / 13.0 / 19.0` |
-| `WF3_Ensign_WSW` | `107` | `47.0, 101.0, 108.0` | `23.5–54.0` | `65.0–80.0` | `5.5 / 9.0 / 14.5 / 19.0` |
-| `WF4_Spearville_ENE` | `147` | `77.0, 82.5, 101.0` | `38.5–50.5` | `80.0` | `7.0 / 10.0 / 16.5 / 19.0` |
-| `WF5_Bucklin_SE_Embedded` | `55` | `82.5` | `41.25` | `80.0` | `4.5 / 6.1 / 8.0 / 15.0` |
-| *Supercell Ref: `Northern_71dBZ`* | — | — | — | — | **`2.5 / 3.5 / 4.5 / 11.5`** ($Z \ge 50\text{ dBZ}$) |
-| *Supercell Ref: `Central_Tornadic`* | — | — | — | — | **`1.5 / 2.5 / 4.0 / 17.5`** ($Z \ge 50\text{ dBZ}$) |
+| KDDC Wind-Farm ROI | USGS Count ($n$) | Rotor Diameter $D$ (m) | Blade Length $L=D/2$ (m) | Hub Height $H$ (m) | Real `KDDC` `n_sw` | Real `KDDC` `SW` p10 / p50 / p75 / p90 / max (m/s) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `WF1_Cimarron_East_WNW` | `72` | `108.0` | `54.0` | `80.0` | `1,141` | `2.0 / 7.5 / 10.0 / 13.0 / 19.0` |
+| `WF2_Cimarron_West_WNW` | `50` | `108.0` | `54.0` | `80.0` | `1,323` | `2.0 / 6.5 / 8.5 / 10.5 / 19.0` |
+| `WF3_Ensign_WSW` | `107` | `47.0, 101.0, 108.0` | `23.5–54.0` | `65.0–80.0` | `1,387` | `1.5 / 4.0 / 7.5 / 11.5 / 19.0` |
+| `WF4_Spearville_ENE` | `147` | `77.0, 82.5, 101.0` | `38.5–50.5` | `80.0` | `1,905` | `2.0 / 7.0 / 9.5 / 15.0 / 19.0` |
+| `WF5_Bucklin_SE_Embedded` | `55` | `82.5` | `41.25` | `80.0` | `208` | `1.5 / 4.5 / 6.0 / 8.0 / 15.0` |
+| `All_WF_Combined` | `431` | `47.0–108.0` | `23.5–54.0` | `65.0–80.0` | `5,964` | `2.0 / 6.5 / — / 12.3 / 19.0` |
+| *Supercell Ref: `Central_Tornadic`* | — | — | — | — | `31,384` | **`1.0 / 2.0 / 3.0 / 4.5 / 19.0`** |
+| *Supercell Ref: `Northern_71dBZ`* | — | — | — | — | `18,889` | **`1.5 / 3.0 / 4.0 / 5.5 / 19.0`** *(core $Z \ge 50$: `2.5 / 3.5 / 4.5 / 11.5`)* |
+
+*(Note: `n_sw` and `p10/p50/p90` match `metrics.json:falsification_audit.kddc_comparison.real_moments` identically; `p75/max` computed on the same `sw=0`-aligned `range_km <= 128 km` mask. On `WF2–WF5`, 1-gate rounding differences of `±1` arise purely from Py-ART nearest-azimuth tie-breaking. Real `WF1–WF5` `Z_med` values in `metrics.json` are `16.0 / 10.0 / 13.5 / 17.0 / 23.2 dBZ`, with `All_WF_Combined = 14.5 dBZ` and `Central_Tornadic = 45.0 dBZ`.)*
 
 ### 4.1 Closed-Form Blade Kinematics & Aliasing
 
@@ -119,8 +122,8 @@ Because $\cos(\pi v_b/v_a)$ crosses zero at $|v_b| = v_a/2 = \mathbf{16.35\ m/s}
 - $P_b/P_t = 0.50$, $|v_b| = 10\text{–}30\text{ m/s}$ $\implies \widehat{\sigma}_v = \mathbf{5.8\text{–}15.2\ m/s}$.
 - $P_b/P_t = 1.00$, $|v_b| = 10\text{–}20\text{ m/s}$ $\implies \widehat{\sigma}_v = \mathbf{7.2\text{–}15.5\ m/s}$ (and `21.0–29.8 m/s` for `25–30 m/s`, hard-capped at `19.0 m/s` in NEXRAD V06).
 - $P_b/P_t = 2.00$, $|v_b| \ge 20\text{ m/s}$ $\implies \widehat{\sigma}_v \ge \mathbf{22.1\ m/s}$ (saturates at the `19.0 m/s` cap; $R(1) \le 0$ for $|v_b| \ge 21.8\text{ m/s}$).
-- Conversely, in **`WF5_Bucklin_SE_Embedded`**, supercell precipitation power adds coherent meteorological energy, diluting $P_b/(P_t + P_{\rm wx})$ and lowering median SW to `4.5 m/s` (p90 `8.0 m/s`).
-- In the **71 dBZ supercell** (`Northern_71dBZ`), velocity variance comes from atmospheric turbulence and sub-beam shear, keeping median SW at **`2.5 m/s`** (p75 `3.5 m/s`).
+- Conversely, in **real KDDC `WF5_Bucklin_SE_Embedded`**, supercell precipitation power adds coherent meteorological energy, diluting $P_b/(P_t + P_{\rm wx})$ and lowering median SW to `4.5 m/s` (p90 `8.0 m/s`), alongside `31.6%` missing Doppler gates (`208/304`). **Synthetic reversal caveat:** In the unattenuated offline PPI simulation (`metrics.json`), synthetic `WF5` median SW instead rises to **`12.06 m/s`** (`+7.56 m/s`, `2.7×` real KDDC) because the high-RCS blade-flash model dominates even inside the embedded ROI rather than diluting beneath storm power — this is tracked explicitly as a sim-to-real modeling gap.
+- In the **71 dBZ supercell** (`Northern_71dBZ`) and **`Central_Tornadic`** supercell, velocity variance comes from atmospheric turbulence and sub-beam shear, keeping median SW at **`2.0–3.0 m/s`** (`2.5 m/s` inside the `Z >= 50 dBZ` core).
 
 ---
 
