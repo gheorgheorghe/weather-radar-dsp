@@ -87,6 +87,7 @@ def test_top_level_schema_and_receipt(fast_metrics: tuple[dict, Path]) -> None:
         "serial_benchmarks",
         "spot_check_rdms",
         "kddc_ppi_comparison",
+        "zuboard_iq_replay",
     }
     assert set(data.keys()) == expected_keys
 

@@ -760,11 +760,100 @@ def _infer_surrounding_weather_stats(
     return z_bg, v_bg, sw_bg
 
 
+EARTH_RADIUS_M = 6_371_000.0
+EFFECTIVE_EARTH_RADIUS_43_M = (4.0 / 3.0) * EARTH_RADIUS_M
+DEFAULT_WATER_DIELECTRIC_KW2 = 0.93
+
+
+def compute_43earth_beam_height_m(
+    range_m: float,
+    elevation_deg: float = 0.4834,
+    antenna_height_m: float = 30.0,
+) -> float:
+    """Standard 4/3-Earth radar beam center height AGL (Doviak & Zrnić Eq. 2.28b).
+
+    Parameters
+    ----------
+    range_m : float
+        Slant range from radar (m).
+    elevation_deg : float
+        Antenna elevation tilt angle (deg).
+    antenna_height_m : float
+        Radar feedhorn height above local terrain (m, WSR-88D tower ~30 m).
+    """
+    r = max(float(range_m), 0.0)
+    re = EFFECTIVE_EARTH_RADIUS_43_M
+    el_rad = math.radians(float(elevation_deg))
+    return math.sqrt(r * r + re * re + 2.0 * r * re * math.sin(el_rad)) - re + float(antenna_height_m)
+
+
+def compute_turbine_beam_weighted_ze_dbz(
+    range_m: float,
+    hub_height_m: float,
+    rotor_radius_m: float,
+    cfg: RadarCoherentConfig,
+    elevation_deg: float = 0.4834,
+    antenna_height_m: float = 30.0,
+    sigma_ref_m2: float = 2.5,
+    base_tower_rcs_ratio: float = 0.45,
+    n_quad_tower: int = 8,
+    n_quad_rotor: int = 12,
+) -> dict[str, float]:
+    """Calibrated S-band equivalent reflectivity Z_e with 4/3-Earth vertical beam weighting.
+
+    Combines Probert-Jones (1962) / Doviak & Zrnić (1993) point-target volume
+    reflectivity conversion with two-way Gaussian elevation beam integration
+    f^4(Delta_theta_el) separately over the stationary tower [0.1*H, H] and
+    rotating rotor disk [max(5, H-R), H+R]. Because upper blade tips sit higher
+    into the rising 4/3-Earth beam than the tower base, the effective tower-to-total
+    power fraction naturally decreases with slant range.
+    """
+    r_m = max(float(range_m), 500.0)
+    hh_m = max(float(hub_height_m), 15.0)
+    rad_m = max(float(rotor_radius_m), 5.0)
+    theta_b_rad = math.radians(cfg.beamwidth_deg)
+    h_beam_m = compute_43earth_beam_height_m(r_m, elevation_deg=elevation_deg, antenna_height_m=antenna_height_m)
+
+    def _f4(z_m: float) -> float:
+        dtheta = (h_beam_m - z_m) / r_m
+        return math.exp(-8.0 * math.log(2.0) * (dtheta / theta_b_rad) ** 2)
+
+    z_twr = np.linspace(0.1 * hh_m, hh_m, max(int(n_quad_tower), 2))
+    z_rot = np.linspace(max(5.0, hh_m - rad_m), hh_m + rad_m, max(int(n_quad_rotor), 2))
+    g_tower = float(np.mean([_f4(float(z)) for z in z_twr]))
+    g_rotor = float(np.mean([_f4(float(z)) for z in z_rot]))
+
+    t_base = float(np.clip(base_tower_rcs_ratio, 0.05, 0.95))
+    p_twr_eff = t_base * g_tower
+    p_rot_eff = (1.0 - t_base) * g_rotor
+    g_total = max(p_twr_eff + p_rot_eff, 1e-12)
+    tower_ratio_eff = float(np.clip(p_twr_eff / g_total, 0.05, 0.95))
+
+    # Probert-Jones beam resolution volume V_res = (pi / (8 ln 2)) * r^2 * theta_B^2 * dr
+    v_res_m3 = (math.pi / (8.0 * math.log(2.0))) * (r_m * r_m) * (theta_b_rad * theta_b_rad) * cfg.range_spacing_m
+    sigma_tot_m2 = float(sigma_ref_m2) * (rad_m / 54.0) ** 2
+    pj_factor = 1.0e18 * (cfg.wavelength_m ** 4) / ((math.pi ** 5) * DEFAULT_WATER_DIELECTRIC_KW2)
+    ze_on_axis_lin = pj_factor * sigma_tot_m2 / max(v_res_m3, 1.0)
+    ze_weighted_lin = ze_on_axis_lin * g_total
+
+    return {
+        "ze_dbz": 10.0 * math.log10(max(ze_weighted_lin, 1e-6)),
+        "ze_on_axis_dbz": 10.0 * math.log10(max(ze_on_axis_lin, 1e-6)),
+        "beam_height_m": h_beam_m,
+        "g_tower_db": 10.0 * math.log10(max(g_tower, 1e-12)),
+        "g_rotor_db": 10.0 * math.log10(max(g_rotor, 1e-12)),
+        "g_total_db": 10.0 * math.log10(g_total),
+        "tower_rcs_ratio_eff": tower_ratio_eff,
+    }
+
+
 def simulate_kddc_clutter_modulated_ppi(
     kddc_data: dict[str, Any],
     cfg: RadarCoherentConfig | None = None,
     seed: int = 42,
     n_pulses_ppi: int = 64,
+    rcs_model: str = "four_thirds_earth",
+    sigma_ref_m2: float = 2.5,
 ) -> dict[str, Any]:
     """Anchor coherent wind-turbine I/Q directly to USGS turbines on KDDC's polar grid.
 
@@ -772,11 +861,16 @@ def simulate_kddc_clutter_modulated_ppi(
     - Infers background weather (Z, V, SW) from clean surrounding gates so WF5
       naturally carries embedded storm weather while WF1-WF4 stay light/clear.
     - Maps every real USGS turbine in the ROI onto the KDDC polar grid using its
-      reported rotor diameter, injects coherent spinning-blade + tower I/Q with
-      azimuth beamwidth smearing and multipath range tails.
-    - Uses a documented range- and swept-area-scaled RCS surrogate
-      (``44.0 + 10*log10((R/54)^2 * (25/r)^0.8)`` dBZ relative to ``z_offset_db = 5.0``)
-      and default ``n_pulses_ppi = 64`` (~1.9x a real WSR-88D 0.5 deg beam dwell of ~34 pulses).
+      reported hub height and rotor diameter, injects coherent spinning-blade +
+      tower I/Q with azimuth beamwidth smearing and multipath range tails.
+    - Supports two RCS calibration models:
+      - ``"four_thirds_earth"`` (default): Probert-Jones volume reflectivity with
+        4/3-Earth beam-height two-way Gaussian elevation weighting across tower
+        and rotor disk (CPI-averaged reference RCS ``sigma_ref_m2 = 2.5 m^2`` =
+        4.0 dBsm for a 108 m rotor, scaled by swept area ``(R/54)^2``).
+      - ``"legacy_surrogate"``: previous uncalibrated range/area surrogate
+        (``44.0 + 10*log10((R/54)^2 * (25/r)^0.8)`` dBZ) retained for before/after
+        ablation comparisons.
     - Synthesizes empirical-seeded reference weather I/Q in the storm ROIs so pulse-pair
       spectrum width comparisons against ``Central_Tornadic_Supercell`` are
       computed through the same estimator (tagged ``Empirical-Seeded Reference``).
@@ -787,6 +881,8 @@ def simulate_kddc_clutter_modulated_ppi(
       ``WF1_Cimarron_East_WNW``, ``WF4_Spearville_ENE``, and
       ``WF5_Bucklin_SE_Embedded``.
     """
+    if rcs_model not in ("four_thirds_earth", "legacy_surrogate"):
+        raise ValueError(f"Unknown rcs_model={rcs_model!r}; expected 'four_thirds_earth' or 'legacy_surrogate'")
     cfg_full = cfg if cfg is not None else RadarCoherentConfig()
     cfg_ppi = RadarCoherentConfig(
         wavelength_m=cfg_full.wavelength_m,
@@ -870,6 +966,9 @@ def simulate_kddc_clutter_modulated_ppi(
     sigma_az_deg = cfg_full.beamwidth_deg / (2.0 * math.sqrt(2.0 * math.log(2.0)))
     az_offsets = range(-2, 3)  # +/- 1 deg beamwidth smearing at 0.5 deg spacing
 
+    elev_deg = float(kddc_data.get("elevation_deg", 0.4834))
+    beam_diag_by_roi: dict[str, dict[str, float]] = {}
+
     roi_turbines_map: dict[str, list[dict[str, Any]]] = {}
     for wf_name, box in KDDC_WIND_FARM_ROIS.items():
         x0, x1, y0, y1 = box
@@ -894,6 +993,9 @@ def simulate_kddc_clutter_modulated_ppi(
         # Match real USGS turbines inside this ROI
         sub_t = [t for t in turbines if x0 <= t["x_km"] <= x1 and y0 <= t["y_km"] <= y1]
         roi_turbines_map[wf_name] = sub_t
+        roi_h_beams: list[float] = []
+        roi_g_tots: list[float] = []
+        roi_zes: list[float] = []
 
         for t_info in sub_t:
             tx = float(t_info["x_km"])
@@ -901,6 +1003,7 @@ def simulate_kddc_clutter_modulated_ppi(
             t_r_km = math.hypot(tx, ty)
             t_az_deg = math.degrees(math.atan2(tx, ty)) % 360.0
             rd_m = float(t_info.get("rotor_diam_m") or 87.0)
+            hh_m = float(t_info.get("hub_height_m") or 80.0)
             radius_m = 0.5 * rd_m
 
             # Find nearest polar ray & range gate
@@ -909,12 +1012,28 @@ def simulate_kddc_clutter_modulated_ppi(
             r0 = int(np.argmin(d_az_all))
             g0 = int(np.argmin(np.abs(range_km - t_r_km)))
 
-            # Documented S-band turbine RCS surrogate (~38-52 dBZ typical return),
-            # scaled by rotor swept area relative to a 54 m reference blade and
-            # range relative to 25 km (uncalibrated relative to z_offset_db = 5.0).
-            area_scale = (radius_m / 54.0) ** 2
-            range_ref = (25.0 / max(t_r_km, 5.0)) ** 0.8
-            turb_z_dbz = 44.0 + 10.0 * math.log10(max(area_scale * range_ref, 0.1))
+            if rcs_model == "four_thirds_earth":
+                bw_info = compute_turbine_beam_weighted_ze_dbz(
+                    range_m=t_r_km * 1000.0,
+                    hub_height_m=hh_m,
+                    rotor_radius_m=radius_m,
+                    cfg=cfg_full,
+                    elevation_deg=elev_deg,
+                    sigma_ref_m2=sigma_ref_m2,
+                    base_tower_rcs_ratio=0.45,
+                )
+                turb_z_dbz = bw_info["ze_dbz"]
+                tower_ratio_eff = bw_info["tower_rcs_ratio_eff"]
+                roi_h_beams.append(bw_info["beam_height_m"])
+                roi_g_tots.append(bw_info["g_total_db"])
+                roi_zes.append(turb_z_dbz)
+            else:
+                area_scale = (radius_m / 54.0) ** 2
+                range_ref = (25.0 / max(t_r_km, 5.0)) ** 0.8
+                turb_z_dbz = 44.0 + 10.0 * math.log10(max(area_scale * range_ref, 0.1))
+                tower_ratio_eff = 0.45
+                roi_zes.append(turb_z_dbz)
+
             turb_power_lin = noise_power_lin * (10.0 ** ((turb_z_dbz - z_offset_db) / 10.0))
 
             # Typical utility turbine operating speed (12-16 rpm for smaller rotors, 10-14 for large)
@@ -926,7 +1045,7 @@ def simulate_kddc_clutter_modulated_ppi(
                 n_blades=3,
                 rpm=rpm,
                 yaw_deg=yaw_deg,
-                tower_rcs_ratio=0.45,
+                tower_rcs_ratio=tower_ratio_eff,
                 blade_segments=20,
                 initial_phase_rad=float(rng.uniform(0.0, 2.0 * math.pi)),
                 multipath_tail_gates=3,
@@ -964,6 +1083,14 @@ def simulate_kddc_clutter_modulated_ppi(
                         clutter_mask[rr, gg] = True
                         if tail_d == 0 and abs(daz_i) <= 1:
                             turbine_gate_count[rr, gg] += 1
+
+        if roi_zes:
+            beam_diag_by_roi[wf_name] = {
+                "n_turbines": len(sub_t),
+                "median_beam_height_m": round(float(np.median(roi_h_beams)), 1) if roi_h_beams else 0.0,
+                "median_two_way_beam_gain_db": round(float(np.median(roi_g_tots)), 2) if roi_g_tots else 0.0,
+                "median_single_turbine_ze_dbz": round(float(np.median(roi_zes)), 2),
+            }
 
     # Add thermal receiver noise to every active gate & run pulse-pair moments
     noise_re = rng.standard_normal(iq_buf.shape)
@@ -1029,6 +1156,8 @@ def simulate_kddc_clutter_modulated_ppi(
         base_r_km = max(base_r_km, 2.0)
         slice_r_km = base_r_km + np.arange(n_slice_gates, dtype=np.float64) * dr_km
         rd_med = float(np.median([t.get("rotor_diam_m") or 87.0 for t in sub_t])) if sub_t else 87.0
+        hh_med = float(np.median([t.get("hub_height_m") or 80.0 for t in sub_t])) if sub_t else 80.0
+        r_med_m = (float(np.median([t["range_km"] for t in sub_t])) if sub_t else 30.0) * 1000.0
 
         # Pick 3-4 representative turbine gates along the central ray
         turb_gates = [14, 18, 23] if wf_name != "WF4_Spearville_ENE" else [12, 16, 20, 25]
@@ -1044,14 +1173,28 @@ def simulate_kddc_clutter_modulated_ppi(
             seed=int(rng.integers(0, 2**31 - 1)),
         )
         iq_c = np.zeros((n_slice_gates, cfg_full.n_pulses), dtype=np.complex128)
-        turb_power = noise_power_lin * (10.0 ** ((44.0 - z_offset_db) / 10.0))
+        if rcs_model == "four_thirds_earth":
+            bw_slice = compute_turbine_beam_weighted_ze_dbz(
+                range_m=r_med_m,
+                hub_height_m=hh_med,
+                rotor_radius_m=0.5 * rd_med,
+                cfg=cfg_full,
+                elevation_deg=elev_deg,
+                sigma_ref_m2=sigma_ref_m2,
+                base_tower_rcs_ratio=0.45,
+            )
+            turb_power = noise_power_lin * (10.0 ** ((bw_slice["ze_dbz"] - z_offset_db) / 10.0))
+            slice_tower_ratio = bw_slice["tower_rcs_ratio_eff"]
+        else:
+            turb_power = noise_power_lin * (10.0 ** ((44.0 - z_offset_db) / 10.0))
+            slice_tower_ratio = 0.45
         for gi in turb_gates:
             tp = TurbineParams(
                 rotor_radius_m=0.5 * rd_med,
                 n_blades=3,
                 rpm=12.0 if rd_med >= 85.0 else 13.5,
                 yaw_deg=65.0,
-                tower_rcs_ratio=0.45,
+                tower_rcs_ratio=slice_tower_ratio,
                 blade_segments=24,
                 initial_phase_rad=float(rng.uniform(0.0, 2.0 * math.pi)),
                 multipath_tail_gates=3,
@@ -1108,7 +1251,16 @@ def simulate_kddc_clutter_modulated_ppi(
         "n_pulses_ppi": int(n_pulses_ppi),
         "daz_deg": daz_deg,
         "dr_km": dr_km,
-        "rcs_surrogate_note": "44.0 + 10*log10((R/54)^2 * (25/r)^0.8) dBZ (uncalibrated, z_offset_db=5.0); n_pulses_ppi=64 (~1.9x real 0.5 deg dwell ~34 pulses)",
+        "rcs_model": rcs_model,
+        "sigma_ref_m2": float(sigma_ref_m2),
+        "beam_height_diagnostics": beam_diag_by_roi,
+        "rcs_surrogate_note": (
+            f"Probert-Jones + 4/3-Earth two-way Gaussian elevation beam-height weighting "
+            f"(sigma_ref={sigma_ref_m2:.1f} m^2 = {10.0 * math.log10(max(sigma_ref_m2, 1e-6)):.1f} dBsm, "
+            f"elev={elev_deg:.3f} deg, n_pulses_ppi={int(n_pulses_ppi)})"
+            if rcs_model == "four_thirds_earth"
+            else f"Legacy uncalibrated surrogate 44.0 + 10*log10((R/54)^2 * (25/r)^0.8) dBZ (n_pulses_ppi={int(n_pulses_ppi)})"
+        ),
         "storm_reference_provenance": "Empirical-Seeded Reference",
         "provenance": "Physics Simulation",
     }

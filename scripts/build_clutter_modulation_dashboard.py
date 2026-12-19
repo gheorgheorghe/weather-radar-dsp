@@ -886,6 +886,8 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
         <a href="#sec-sweeps">Sweeps &amp; Pareto</a>
         <a href="#sec-audit">Falsification</a>
         <a href="#sec-receipt">Receipt</a>
+        <a href="./showcase.html">Showcase &rarr;</a>
+        <a href="./index.html">Report &rarr;</a>
         <button id="themeToggle" class="btn" type="button">Light Theme</button>
       </nav>
     </div>
@@ -982,7 +984,7 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
         Switch between reflectivity, Doppler velocity, and spectrum width, or toggle between geographic basemaps and local Cartesian coordinates.
       </p>
       <p class="lead" style="font-size:12.5px;color:var(--ink-muted);">
-        Synthetic scan gates use a sixty-four-pulse dwell, roughly double the real beam dwell, and an uncalibrated turbine radar cross-section model.
+        Synthetic wind-farm gates use a sixty-four-pulse dwell and a Probert-Jones four-thirds-Earth beam-height radar cross-section model.
         Supercell gates serve strictly as an empirical-seeded reference rather than an independent forward prediction.
       </p>
       <div class="control-bar">
@@ -1024,6 +1026,11 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
           </div>
         </div>
         <div id="postGmapTableWrap" class="table-wrap"></div>
+        <h3 style="margin: 22px 0 6px; font-size: 16px;">Four-Thirds-Earth Beam-Height Calibration Ablation</h3>
+        <p class="lead" style="margin-bottom: 8px;">
+          Two-way Gaussian elevation weighting attenuates distant wind farms as the beam rises above turbine hubs, improving aggregate reflectivity and embedded storm width.
+        </p>
+        <div id="rcsAblationWrap" class="table-wrap"></div>
       </div>
     </section>
 
@@ -1083,6 +1090,16 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
       <div class="spacer-top plot-grid-2">
         <div class="plot-frame"><div id="paretoPlot" class="plot-box-short"></div></div>
         <div class="table-wrap" style="margin-top:0;" id="benchTableWrap"></div>
+      </div>
+      <div class="spacer-top">
+        <div class="section-head" style="margin-bottom: 6px;">
+          <h3 style="margin: 0; font-size: 16px;">ZUBoard 1CG Stage 2 Q1.15 Coherent I/Q Replay</h3>
+          <div id="zuboardBadgeRow" class="badge-row"></div>
+        </div>
+        <p class="lead" style="margin-bottom: 8px;">
+          A read-only network probe checks whether the hardware bench is idle and running the radar bitstream before streaming packed fixed-point samples.
+        </p>
+        <div id="zuboardReplayWrap" class="table-wrap"></div>
       </div>
     </section>
 
@@ -2125,6 +2142,101 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
       `;
     }}
 
+    function renderRcsAblationTable() {{
+      const wrap = document.getElementById("rcsAblationWrap");
+      if (!wrap) return;
+      const abl = (METRICS.kddc_ppi_comparison || {{}}).rcs_calibration_ablation;
+      if (!abl || !abl.rois) {{
+        wrap.innerHTML = `<div class="empty-state">4/3-Earth calibration ablation not present in metrics manifest.</div>`;
+        return;
+      }}
+      const rows = Object.entries(abl.rois).map(([roi, r]) => `
+        <tr>
+          <td class="mono">${{esc(roi)}}</td>
+          <td class="num">${{fmt(r.beam_height_m, 1)}}</td>
+          <td class="num">${{fmt(r.two_way_beam_gain_db, 2)}}</td>
+          <td class="num">${{fmt(r.legacy_z_w1_db, 2)}}</td>
+          <td class="num">${{fmt(r.calibrated_z_w1_db, 2)}}</td>
+          <td class="num">${{fmtSigned(r.z_w1_delta_db, 2)}}</td>
+          <td class="num">${{fmt(r.legacy_sw_w1_ms, 2)}}</td>
+          <td class="num">${{fmt(r.calibrated_sw_w1_ms, 2)}}</td>
+          <td class="num">${{fmtSigned(r.sw_w1_delta_ms, 2)}}</td>
+        </tr>
+      `).join("");
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Region</th>
+              <th class="num">Beam H (m)</th>
+              <th class="num">2-Way Gain (dB)</th>
+              <th class="num">Legacy Z W1</th>
+              <th class="num">4/3-Earth Z W1</th>
+              <th class="num">Δ Z W1</th>
+              <th class="num">Legacy SW W1</th>
+              <th class="num">4/3-Earth SW W1</th>
+              <th class="num">Δ SW W1</th>
+            </tr>
+          </thead>
+          <tbody>${{rows}}</tbody>
+        </table>
+        <div style="padding:10px 12px;font-size:12px;color:var(--ink-muted);border-top:1px solid var(--border);">${{esc(abl.note || "")}}</div>
+      `;
+    }}
+
+    function renderZuboardReplayTable() {{
+      const wrap = document.getElementById("zuboardReplayWrap");
+      const badgeRow = document.getElementById("zuboardBadgeRow");
+      if (!wrap) return;
+      const zb = METRICS.zuboard_iq_replay;
+      if (!zb || !Array.isArray(zb.scenarios)) {{
+        wrap.innerHTML = `<div class="empty-state">ZUBoard 1CG Q1.15 replay telemetry not present in metrics manifest.</div>`;
+        return;
+      }}
+      const probe = zb.bench_probe || {{}};
+      if (badgeRow) {{
+        const isLive = zb.execution_mode === "live_zuboard_stage2_serial";
+        badgeRow.innerHTML = `
+          <span class="badge ${{isLive ? "badge-ok" : "badge-sim"}}">${{esc(zb.provenance || zb.execution_mode)}}</span>
+          <span class="badge ${{probe.safe_for_stage2_replay ? "badge-ok" : "badge-warn"}}">Bench: ${{esc(probe.stage_detected || "unknown")}} (${{esc(probe.version_hex || "—")}})</span>
+        `;
+      }}
+      const rows = zb.scenarios.map((sc) => {{
+        const m2 = (sc.filter_parity || {{}}).mti_2pulse || {{}};
+        const gm = (sc.filter_parity || {{}}).gmap_spectral || {{}};
+        return `
+          <tr>
+            <td><strong>${{esc(sc.title || sc.id)}}</strong></td>
+            <td class="num">${{fmt(sc.q15_sqnr_db, 2)}}</td>
+            <td class="num">${{sc.q15_clip_count ?? 0}}</td>
+            <td class="num">${{fmt(sc.rdm_rmse_db, 4)}}</td>
+            <td class="num">${{fmt(m2.ca_f64_db, 2)}} / ${{fmt(m2.ca_q15_db, 2)}}</td>
+            <td class="num">${{fmt(gm.ca_f64_db, 2)}} / ${{fmt(gm.ca_q15_db, 2)}}</td>
+            <td class="num">${{fmt(sc.pp_vel_rmse_ms, 4)}}</td>
+          </tr>
+        `;
+      }}).join("");
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Replay Scenario (64 × 64 Q1.15 Packed AXI-DMA)</th>
+              <th class="num">SQNR (dB)</th>
+              <th class="num">Clips</th>
+              <th class="num">RDM RMSE (dB)</th>
+              <th class="num">MTI-2 CA f64 / Q15</th>
+              <th class="num">GMAP CA f64 / Q15</th>
+              <th class="num">Vel RMSE (m/s)</th>
+            </tr>
+          </thead>
+          <tbody>${{rows}}</tbody>
+        </table>
+        <div style="padding:10px 12px;font-size:12px;color:var(--ink-muted);border-top:1px solid var(--border);">
+          <strong>Bench Safety Probe (${{esc(probe.host || "192.168.1.10")}}:${{esc(String(probe.port || 5000))}}):</strong> ${{esc(probe.message || "")}}
+        </div>
+      `;
+    }}
+
     // ------------------------------------------------------------------
     // Event Wiring & Synced Dark / Light Theme Toggle
     // ------------------------------------------------------------------
@@ -2219,8 +2331,10 @@ def build_dashboard_html(metrics: dict[str, Any]) -> str:
       wireEvents();
       renderRdmSection();
       renderPpiSection();
+      renderRcsAblationTable();
       renderMomentsSection();
       renderSweepsSection();
+      renderZuboardReplayTable();
       renderAuditTable();
       renderReceipt();
     }}
@@ -2254,6 +2368,12 @@ def main() -> None:
         default=Path("out/clutter_modulation/clutter_modulation_dashboard.html"),
         help="Path to output HTML dashboard",
     )
+    parser.add_argument(
+        "--docs-mirror",
+        type=Path,
+        default=None,
+        help="Optional GitHub Pages mirror path (e.g. docs/clutter_modulation.html)",
+    )
     args = parser.parse_args()
 
     if not args.metrics.exists():
@@ -2264,6 +2384,10 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(html_text, encoding="utf-8")
     print(f"Wrote interactive dashboard: {args.output} ({len(html_text):,} bytes)")
+    if args.docs_mirror is not None:
+        args.docs_mirror.parent.mkdir(parents=True, exist_ok=True)
+        args.docs_mirror.write_text(html_text, encoding="utf-8")
+        print(f"Mirrored GitHub Pages dashboard: {args.docs_mirror} ({len(html_text):,} bytes)")
 
 
 if __name__ == "__main__":

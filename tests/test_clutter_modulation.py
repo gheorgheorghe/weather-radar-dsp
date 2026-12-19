@@ -11,7 +11,9 @@ from weather_dsp.clutter_modulation import (
     ClutterSceneCube,
     RadarCoherentConfig,
     TurbineParams,
+    compute_43earth_beam_height_m,
     compute_rdm,
+    compute_turbine_beam_weighted_ze_dbz,
     estimate_moments_pulse_pair,
     load_kddc_empirical_moments,
     simulate_kddc_clutter_modulated_ppi,
@@ -367,3 +369,25 @@ def test_kddc_empirical_loader_and_turbine_ppi_simulation():
     wf_sw = wf_sw[np.isfinite(wf_sw)]
     sc_sw = sc_sw[np.isfinite(sc_sw)]
     assert float(np.median(wf_sw)) > float(np.median(sc_sw)) + 1.5
+    assert sim["rcs_model"] == "four_thirds_earth"
+    assert "beam_height_diagnostics" in sim
+    assert sim["beam_height_diagnostics"]["WF5_Bucklin_SE_Embedded"]["median_beam_height_m"] > 550.0
+
+
+def test_four_thirds_earth_beam_height_and_turbine_ze_weighting():
+    cfg = RadarCoherentConfig()
+    h22 = compute_43earth_beam_height_m(22_000.0, elevation_deg=0.4834, antenna_height_m=30.0)
+    h53 = compute_43earth_beam_height_m(53_000.0, elevation_deg=0.4834, antenna_height_m=30.0)
+    assert 230.0 < h22 < 265.0
+    assert 615.0 < h53 < 670.0
+    assert h53 > h22
+
+    near = compute_turbine_beam_weighted_ze_dbz(22_000.0, 80.0, 54.0, cfg, elevation_deg=0.4834, sigma_ref_m2=2.5)
+    far = compute_turbine_beam_weighted_ze_dbz(53_000.0, 80.0, 54.0, cfg, elevation_deg=0.4834, sigma_ref_m2=2.5)
+    # Two-way elevation beam weighting attenuates distant turbines more strongly
+    assert far["g_total_db"] < near["g_total_db"]
+    assert far["ze_dbz"] < near["ze_dbz"]
+    # Upper rotor tips sit higher into the beam than the tower base -> g_rotor > g_tower
+    assert near["g_rotor_db"] > near["g_tower_db"]
+    assert far["g_rotor_db"] > far["g_tower_db"]
+    assert near["tower_rcs_ratio_eff"] < 0.45
