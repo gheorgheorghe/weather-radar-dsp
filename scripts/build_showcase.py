@@ -2035,6 +2035,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <a href="#case-sim2real">Real X &amp; Ku-Band</a>
       <a href="#benchmarks">Edge Speed</a>
     </nav>
+    <a class="log-link" href="./clutter_modulation.html">Clutter &amp; MTI Lab &rarr;</a>
     <a class="log-link" href="./index.html">Full Engineering Log &rarr;</a>
     <button id="btn-theme" class="theme-btn" type="button" onclick="toggleTheme()">Dark</button>
   </div>

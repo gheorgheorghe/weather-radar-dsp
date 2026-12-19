@@ -2535,6 +2535,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <a href="#roadmap">Roadmap</a>
   </nav>
   <div class="topbar-right">
+    <a class="showcase-pill" href="./clutter_modulation.html">Clutter &amp; MTI Lab &rarr;</a>
     <a class="showcase-pill" href="./showcase.html">Executive Showcase &rarr;</a>
     <button class="theme-btn" id="themeToggle" type="button">Dark Mode</button>
   </div>

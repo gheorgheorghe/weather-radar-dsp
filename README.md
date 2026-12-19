@@ -7,6 +7,7 @@ Combines **real public NOAA NEXRAD Level-II dual-pol volumes** (11 site- and eve
 ## Live Interactive Deliverables (GitHub Pages)
 
 - **Executive Interactive Showcase ("Before / After"):** https://gheorgheorghe.github.io/weather-radar-dsp/showcase.html (`docs/showcase.html`) — Audience Mode toggle (*Executive* vs. *Radar Engineer*), pixel-aligned curtain-swipe PPI comparisons (`KFWS` X-band blind-zone recovery & `KDDC` wind-farm excision vs. 71 dBZ tornadic supercell), Real Furuno X-band + Ku-band gallery, Pareto frontier, and edge latency charts.
+- **Clutter-Modulation Physics, Classical MTI/GMAP & KDDC Validation Dashboard:** https://gheorgheorghe.github.io/weather-radar-dsp/clutter_modulation.html (`docs/clutter_modulation.html`, mirrored from `out/clutter_modulation/clutter_modulation_dashboard.html`) — Carbon Graphite interactive Plotly RDM/STFT/PPI dashboard comparing coherent S-band ground & rotating-turbine I/Q physics (with 4/3-Earth Probert-Jones beam-height RCS calibration), five classical MTI/IIR/Legendre/GMAP baselines, ZUBoard 1CG Stage 2 Q1.15 replay parity, independent falsification checks, and honest KDDC sim-to-real failure modes.
 - **Full Engineering Report (Days 1–4 + Dual-Band v2):** https://gheorgheorghe.github.io/weather-radar-dsp/ (`docs/index.html`, mirrored from `out/report.html`) — Observatory Light interactive report (Plotly.js + KaTeX + Carto Web-Mercator basemaps) with full equation derivations, USGS/SPC external verification, 11-volume dataset QA, Section 4E Dual-Band X+Ku v1-vs-v2 ablation, and ONNX edge benchmarks.
 
 ---
@@ -122,6 +123,14 @@ OMP_NUM_THREADS=2 .venv/bin/python scripts/run_blind_kdyx_validation.py
 # Week 4 Interactive Showcase & Full Engineering Report (mirrored to docs/ for GitHub Pages)
 OMP_NUM_THREADS=2 .venv/bin/python scripts/build_showcase.py   # -> docs/showcase.html
 OMP_NUM_THREADS=2 .venv/bin/python scripts/build_report.py     # -> out/report.html & docs/index.html
+
+# Coherent Clutter-Modulation Study, KDDC 4/3-Earth Validation, ZUBoard Q1.15 Replay & Dashboard
+OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python scripts/run_clutter_modulation_study.py --output out/clutter_modulation/metrics.json
+OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python scripts/build_clutter_modulation_dashboard.py \
+  --metrics out/clutter_modulation/metrics.json \
+  --output out/clutter_modulation/clutter_modulation_dashboard.html \
+  --docs-mirror docs/clutter_modulation.html
+OMP_NUM_THREADS=2 PYTHONPATH=src .venv/bin/python scripts/run_zuboard_clutter_replay.py --mode auto
 
 # Complete automated test suite (Days 1–5, v2, Real X/Ku, E2E Pipeline, Blind KDYX, Showcase, Report)
 OMP_NUM_THREADS=2 .venv/bin/pytest -v tests/
