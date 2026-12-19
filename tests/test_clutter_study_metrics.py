@@ -81,6 +81,7 @@ def test_top_level_schema_and_receipt(fast_metrics: tuple[dict, Path]) -> None:
     expected_keys = {
         "receipt",
         "radar_config",
+        "headline_kpis",
         "falsification_audit",
         "sweeps",
         "serial_benchmarks",
