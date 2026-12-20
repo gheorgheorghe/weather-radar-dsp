@@ -679,7 +679,7 @@ def save_attenuation_v2_shard(
     )
 
     return {
-        "path": str(out_path.relative_to(ROOT)),
+        "path": str(out_path.relative_to(ROOT)) if out_path.is_relative_to(ROOT) else str(out_path),
         "n_sweeps": int(inputs.shape[0]),
         "n_xband": int(np.sum(band_id == 0)),
         "n_kuband": int(np.sum(band_id == 1)),
@@ -1149,7 +1149,7 @@ def save_clutter_v2_shard(
 
     inputs = stacked["inputs"]
     return {
-        "path": str(out_path.relative_to(ROOT)),
+        "path": str(out_path.relative_to(ROOT)) if out_path.is_relative_to(ROOT) else str(out_path),
         "n_patches": int(inputs.shape[0]),
         "inputs_shape": list(inputs.shape),
         "dtype": str(inputs.dtype),
