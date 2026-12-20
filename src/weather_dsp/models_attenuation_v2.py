@@ -495,6 +495,153 @@ class PolarAttenuationUNetV2(nn.Module):
         }
 
 
+class _BandSpecialistHead(nn.Module):
+    """Dedicated per-band refinement tower + physics output heads (zero cross-band head interference)."""
+
+    def __init__(self, c0: int, circular_az: bool = True) -> None:
+        super().__init__()
+        self.tower = nn.Sequential(
+            PolarResBlock(c0, c0, circular_az=circular_az),
+            _make_gn(c0),
+            nn.GELU(),
+        )
+        self.head_ah = nn.Conv2d(c0, 1, kernel_size=1)
+        nn.init.zeros_(self.head_ah.weight)
+        nn.init.constant_(self.head_ah.bias, -3.0)
+
+        self.head_dz_surv = nn.Conv2d(c0, 1, kernel_size=1)
+        nn.init.zeros_(self.head_dz_surv.weight)
+        nn.init.zeros_(self.head_dz_surv.bias)
+
+        self.head_echo = nn.Conv2d(c0, 1, kernel_size=1)
+        nn.init.zeros_(self.head_echo.weight)
+        nn.init.constant_(self.head_echo.bias, -2.5)
+
+        self.head_sev = nn.Conv2d(c0, 1, kernel_size=1)
+        nn.init.zeros_(self.head_sev.weight)
+        nn.init.constant_(self.head_sev.bias, -3.5)
+
+        self.head_z_blind = nn.Conv2d(c0, 1, kernel_size=1)
+        nn.init.zeros_(self.head_z_blind.weight)
+        nn.init.zeros_(self.head_z_blind.bias)
+
+    def forward(self, d0: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        h = self.tower(d0).float()
+        return (
+            self.head_ah(h),
+            self.head_dz_surv(h),
+            self.head_echo(h),
+            self.head_sev(h),
+            self.head_z_blind(h),
+        )
+
+
+class PolarAttenuationUNetV3(PolarAttenuationUNetV2):
+    """Dual-Band Polar U-Net V3 with dedicated X-band (9.4 GHz) & Ku-band (13.6 GHz) specialist heads.
+
+    Shares the circular-azimuth Polar U-Net + Band FiLM backbone across all CONUS storm
+    morphologies while completely decoupling X-band and Ku-band refinement towers and
+    physics output heads via static ONNX-safe routing (`w_ku = clamp(band_freq, 0, 1)`,
+    `w_x = 1 - w_ku`). Eliminates v2's X-band regression while preserving full opset-17
+    ONNX FP32/INT8 exportability, exact circular azimuth equivariance, and monotonic PIA.
+    """
+
+    def __init__(
+        self,
+        in_channels: int = len(ATTENUATION_V2_INPUT_CHANNELS),
+        base_ch: int = 32,
+        dr_km: float = CANONICAL_DR_KM,
+        circular_az: bool = True,
+        dropout: float = 0.05,
+        grad_checkpointing: bool = False,
+        gate_lo: float = 0.35,
+        gate_hi: float = 0.75,
+    ) -> None:
+        super().__init__(
+            in_channels=in_channels,
+            base_ch=base_ch,
+            dr_km=dr_km,
+            circular_az=circular_az,
+            dropout=dropout,
+            grad_checkpointing=grad_checkpointing,
+            gate_lo=gate_lo,
+            gate_hi=gate_hi,
+        )
+        # Remove unused v2 shared heads so checkpoints & parameter counts stay minimal and clean
+        del self.head_ah, self.head_dz_surv, self.head_echo, self.head_sev, self.head_z_blind
+        self.x_head = _BandSpecialistHead(base_ch, circular_az=circular_az)
+        self.ku_head = _BandSpecialistHead(base_ch, circular_az=circular_az)
+
+    def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        feats, band_vec, zphi_z_f32, valid_f32, band_freq_f32 = self._build_features_and_context(x)
+
+        e0 = self.film_e0(self._run_block(self.enc0, self.stem(feats)), band_vec)
+        e1 = self.film_e1(self._run_block(self.enc1, self.down1(e0)), band_vec)
+        e2 = self.film_e2(self._run_block(self.enc2, self.down2(e1)), band_vec)
+        b3 = self.film_b3(self._run_block(self.bottleneck, self.down3(e2)), band_vec)
+
+        d2 = self.film_d2(
+            self._run_block(
+                self.dec2,
+                self.up2(torch.cat([polar_upsample2d(b3, e2.shape[-2:], circular_az=self.circular_az), e2], dim=1)),
+            ),
+            band_vec,
+        )
+        d1 = self.film_d1(
+            self._run_block(
+                self.dec1,
+                self.up1(torch.cat([polar_upsample2d(d2, e1.shape[-2:], circular_az=self.circular_az), e1], dim=1)),
+            ),
+            band_vec,
+        )
+        d0 = self.film_d0(
+            self._run_block(
+                self.dec0,
+                self.up0(torch.cat([polar_upsample2d(d1, e0.shape[-2:], circular_az=self.circular_az), e0], dim=1)),
+            ),
+            band_vec,
+        )
+
+        # Static ONNX-safe band routing: 1.0/0.0 on pure X-band, 0.0/1.0 on pure Ku-band -> zero cross-band head grad
+        w_ku = torch.clamp(band_freq_f32, 0.0, 1.0)
+        w_x = 1.0 - w_ku
+
+        ah_x_raw, dz_x, echo_x, sev_x, zb_x = self.x_head(d0)
+        ah_ku_raw, dz_ku, echo_ku, sev_ku, zb_ku = self.ku_head(d0)
+
+        # 1. Band-specialist monotonic cumulative PIA_H(r) = 2 * dr * cumsum(A_H >= 0)
+        a_h_pred = w_x * F.softplus(ah_x_raw) + w_ku * (F.softplus(ah_ku_raw) * 2.68)
+        pia_pred_db = 2.0 * self.dr_km * torch.cumsum(a_h_pred, dim=-1)
+
+        # 2. Surviving-gate ZPHI residual refinement
+        dz_surv = w_x * dz_x + w_ku * dz_ku
+        z_surv_dbz = torch.clamp(zphi_z_f32 + dz_surv, -25.0, 80.0)
+
+        # 3. Factorized blind-zone specialist heads
+        echo_logits = w_x * echo_x + w_ku * echo_ku
+        sev_logits = w_x * sev_x + w_ku * sev_ku
+        z_blind_raw = w_x * zb_x + w_ku * zb_ku
+        z_blind_echo_dbz = torch.clamp(z_blind_raw * 18.0 + 38.0, 5.0, 75.0)
+
+        p_echo = torch.sigmoid(echo_logits)
+        echo_gate = torch.clamp((p_echo - self.gate_lo) / self.gate_span, 0.0, 1.0)
+        z_blind_dbz = echo_gate * z_blind_echo_dbz + (1.0 - echo_gate) * (-20.0)
+
+        valid_bool = valid_f32 > 0.5
+        z_pred_dbz = torch.where(valid_bool, z_surv_dbz, z_blind_dbz)
+
+        return {
+            "z_pred_dbz": z_pred_dbz,
+            "pia_pred_db": pia_pred_db,
+            "a_h_pred": a_h_pred,
+            "echo_logits": echo_logits,
+            "sev_logits": sev_logits,
+            "z_surv_dbz": z_surv_dbz,
+            "z_blind_echo_dbz": z_blind_echo_dbz,
+            "z_blind_dbz": z_blind_dbz,
+        }
+
+
 # =============================================================================
 # Unlocked Multi-Band Physics Loss V2
 # =============================================================================
@@ -1413,9 +1560,11 @@ def train_attenuation_v2_model(
 
 
 def load_attenuation_v2_checkpoint(ckpt_path: Path | str, device: torch.device | str = "cpu") -> PolarAttenuationUNetV2:
-    """Reload a saved Dual-Band `PolarAttenuationUNetV2` checkpoint."""
+    """Reload a saved Dual-Band `PolarAttenuationUNetV2` or `PolarAttenuationUNetV3` checkpoint."""
     payload = torch.load(Path(ckpt_path), map_location=device, weights_only=False)
-    model = PolarAttenuationUNetV2(**payload["model_kwargs"]).to(device)
+    cls_name = payload.get("model_class", "PolarAttenuationUNetV2")
+    model_cls = PolarAttenuationUNetV3 if cls_name == "PolarAttenuationUNetV3" else PolarAttenuationUNetV2
+    model = model_cls(**payload["model_kwargs"]).to(device)
     model.load_state_dict(payload["state_dict"])
     model.eval()
     return model

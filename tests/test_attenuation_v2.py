@@ -20,6 +20,7 @@ from weather_dsp.models_attenuation_v2 import (
     AttenuationPhysicsLossV2,
     AttenuationV2SweepDataset,
     PolarAttenuationUNetV2,
+    PolarAttenuationUNetV3,
     export_and_benchmark_attenuation_v2,
     load_attenuation_v2_checkpoint,
 )
@@ -262,3 +263,102 @@ def test_v2_trained_artifacts_onnx_and_heldout_metrics() -> None:
     assert "multiband_v2" in rx
     assert "multiband_v2_polar_unet_on_kuband" in rx["kuband_13p6ghz_benchmark"]["volumes"]["kfws_bowecho_2024"]
     assert "multiband_v2_polar_unet_on_kuband" in rx["kuband_13p6ghz_benchmark"]["volumes"]["kddc_supercell_2016"]
+
+
+def test_v3_specialist_head_invariants_gradient_isolation_and_onnx() -> None:
+    """Verify PolarAttenuationUNetV3 equivariance, monotonic PIA, zero cross-band head grad, and ONNX parity."""
+    import onnxruntime as ort
+
+    torch.manual_seed(11)
+    model = PolarAttenuationUNetV3(base_ch=16, dr_km=CANONICAL_DR_KM, circular_az=True, dropout=0.0).eval()
+
+    # 1. Circular azimuth shift equivariance & strict PIA monotonicity on both X and Ku
+    for band_id in (0, 1):
+        x = _make_dummy_v2_inputs(b=1, h=64, w=128, band_id=band_id)
+        shift = 16
+        with torch.no_grad():
+            out = model(x)
+            out_r = model(torch.roll(x, shifts=shift, dims=-2))
+        assert float(out["a_h_pred"].min().item()) >= 0.0
+        dpia = out["pia_pred_db"][..., 1:] - out["pia_pred_db"][..., :-1]
+        assert float(dpia.min().item()) >= -1e-5
+        assert torch.allclose(out_r["z_pred_dbz"], torch.roll(out["z_pred_dbz"], shifts=shift, dims=-2), atol=1e-4)
+        assert torch.allclose(out_r["pia_pred_db"], torch.roll(out["pia_pred_db"], shifts=shift, dims=-2), atol=1e-4)
+
+    # 2. Strict zero cross-band head gradient isolation
+    model.train()
+    for band_id, inactive_head, active_head in (
+        (0, model.ku_head, model.x_head),
+        (1, model.x_head, model.ku_head),
+    ):
+        model.zero_grad(set_to_none=True)
+        x = _make_dummy_v2_inputs(b=1, h=64, w=128, band_id=band_id)
+        out = model(x)
+        loss = (
+            out["z_pred_dbz"].mean()
+            + out["pia_pred_db"].mean()
+            + out["echo_logits"].mean()
+            + out["sev_logits"].mean()
+        )
+        loss.backward()
+        active_norm = sum(float(p.grad.abs().sum().item()) for p in active_head.parameters() if p.grad is not None)
+        inactive_norm = sum(float(p.grad.abs().sum().item()) for p in inactive_head.parameters() if p.grad is not None)
+        assert active_norm > 0.0, f"Expected non-zero gradients on active band head (band_id={band_id})"
+        assert inactive_norm == 0.0, f"Cross-band gradient leak detected on inactive head: {inactive_norm}"
+
+    # 3. Checkpoint save/reload dispatch + ONNX FP32 export parity
+    model.eval()
+    with tempfile.TemporaryDirectory() as td:
+        ckpt_p = Path(td) / "v3_test.pt"
+        torch.save(
+            {
+                "model_class": "PolarAttenuationUNetV3",
+                "model_kwargs": {
+                    "in_channels": len(ATTENUATION_V2_INPUT_CHANNELS),
+                    "base_ch": 16,
+                    "dr_km": CANONICAL_DR_KM,
+                    "circular_az": True,
+                    "dropout": 0.0,
+                    "grad_checkpointing": False,
+                    "gate_lo": model.gate_lo,
+                    "gate_hi": model.gate_lo + model.gate_span,
+                },
+                "state_dict": model.state_dict(),
+            },
+            ckpt_p,
+        )
+        reloaded = load_attenuation_v2_checkpoint(ckpt_p, device="cpu")
+        assert isinstance(reloaded, PolarAttenuationUNetV3)
+        x_ku = _make_dummy_v2_inputs(b=1, h=64, w=128, band_id=1)
+        with torch.no_grad():
+            o1 = model(x_ku)["z_pred_dbz"]
+            o2 = reloaded(x_ku)["z_pred_dbz"]
+        assert torch.allclose(o1, o2, atol=1e-6)
+
+        # ONNX export parity check
+        class _V3Wrap(torch.nn.Module):
+            def __init__(self, net: PolarAttenuationUNetV3) -> None:
+                super().__init__()
+                self.net = net
+
+            def forward(self, x_in: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+                o = self.net(x_in)
+                return o["z_pred_dbz"], o["pia_pred_db"]
+
+        onnx_p = Path(td) / "v3_small.onnx"
+        torch.onnx.export(
+            _V3Wrap(reloaded),
+            (x_ku,),
+            str(onnx_p),
+            opset_version=17,
+            input_names=["x_polar"],
+            output_names=["z_pred_dbz", "pia_pred_db"],
+            dynamo=False,
+        )
+        sess = ort.InferenceSession(str(onnx_p), providers=["CPUExecutionProvider"])
+        ort_z, ort_pia = sess.run(None, {"x_polar": x_ku.numpy()})
+        with torch.no_grad():
+            pt_out = reloaded(x_ku)
+        assert float(np.max(np.abs(ort_z - pt_out["z_pred_dbz"].numpy()))) < 1e-3
+        assert float(np.max(np.abs(ort_pia - pt_out["pia_pred_db"].numpy()))) < 1e-3
+
