@@ -65,6 +65,29 @@ from weather_dsp.models_attenuation import (
 )
 from weather_dsp.nexrad import DualPolSweep
 
+CLUTTER_V2_INPUT_CHANNELS: tuple[str, ...] = (
+    *CLUTTER_INPUT_CHANNELS,
+    "norm_range",
+    "norm_az_width_km",
+)
+
+
+def build_clutter_v2_features_from_sweep(
+    sweep: DualPolSweep,
+    cmd_threshold: float = 0.45,
+) -> np.ndarray:
+    """Build 12-channel `(12, n_rays, n_gates)` polar clutter v2 tensor (v1 10-ch + range & beamwidth)."""
+    base_feats = build_clutter_features_from_sweep(sweep, cmd_threshold=cmd_threshold)
+    n_rays, n_gates = sweep.reflectivity.shape
+    r_km = sweep.range_km.astype(np.float32)
+    norm_range = np.broadcast_to((r_km / 130.0)[None, :], (n_rays, n_gates)).astype(np.float32)
+    norm_az_width_km = np.broadcast_to(
+        ((r_km * (np.pi / 360.0)) / 1.2)[None, :], (n_rays, n_gates)
+    ).astype(np.float32)
+    return np.concatenate(
+        [base_feats, norm_range[None, :, :], norm_az_width_km[None, :, :]], axis=0
+    ).astype(np.float32)
+
 
 # =============================================================================
 # Polar Context U-Net for Wind-Farm Clutter Excision & Embedded Inpainting
@@ -166,6 +189,29 @@ class PolarClutterUNet(nn.Module):
             "weather_behind_logits": weather_behind_logits,
             "z_inpaint_dbz": z_inpaint_dbz,
         }
+
+
+class PolarClutterUNetV2(PolarClutterUNet):
+    """12-channel geometry-aware Polar Context U-Net V2 trained on KDDC-calibrated wide-azimuth shards.
+
+    Extends `PolarClutterUNet` with explicit range (`norm_range`) and physical azimuth
+    beam-width (`norm_az_width_km`) channels so the network resolves range-dependent
+    multi-turbine cluster geometry vs. mesoscale supercell TDS/hail cores across 62 CONUS sites.
+    """
+
+    def __init__(
+        self,
+        in_channels: int = len(CLUTTER_V2_INPUT_CHANNELS),
+        base_ch: int = 32,
+        circular_az: bool = True,
+        dropout: float = 0.10,
+    ) -> None:
+        super().__init__(
+            in_channels=in_channels,
+            base_ch=base_ch,
+            circular_az=circular_az,
+            dropout=dropout,
+        )
 
 
 # =============================================================================
@@ -311,26 +357,30 @@ def augment_clutter_batch_gpu(
     x: torch.Tensor,
     clutter_mask: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Apply subtle physically valid dual-pol/texture jitter during training (label-agnostic)."""
+    """Apply subtle physically valid dual-pol/texture jitter during training (supports 10-ch v1 & 12-ch v2)."""
     _ = clutter_mask  # kept for signature compatibility; jitter is strictly label-agnostic
     valid = x[:, 9:10] > 0.5
+    x_base = x[:, :10]
     noise_scales = torch.tensor(
         [0.03, 0.04, 0.04, 0.025, 0.06, 0.06, 0.06, 0.06, 0.03, 0.0],
         device=x.device,
         dtype=x.dtype,
     ).view(1, 10, 1, 1)
-    jitter = torch.randn_like(x) * noise_scales
+    jitter = torch.randn_like(x_base) * noise_scales
     gain = 1.0 + (torch.rand((x.shape[0], 10, 1, 1), device=x.device, dtype=x.dtype) * 2.0 - 1.0) * torch.tensor(
         [0.05, 0.10, 0.08, 0.02, 0.15, 0.15, 0.15, 0.15, 0.08, 0.0],
         device=x.device,
         dtype=x.dtype,
     ).view(1, 10, 1, 1)
-    x_aug = x * gain + jitter
+    x_aug = x_base * gain + jitter
     x_aug[:, 3:4] = torch.clamp(x_aug[:, 3:4], 0.0, 1.05)
     x_aug[:, 4:9] = torch.clamp(x_aug[:, 4:9], 0.0, 2.5)
     x_aug[:, 8:9] = torch.clamp(x_aug[:, 8:9], 0.0, 1.0)
     x_aug[:, 9:10] = x[:, 9:10]
     x_aug = torch.where(valid, x_aug, torch.zeros_like(x_aug))
+    if x.shape[1] > 10:
+        # Preserve physical range & azimuth beam-width geometry channels cleanly
+        x_aug = torch.cat([x_aug, x[:, 10:]], dim=1)
     return x_aug
 
 
@@ -360,7 +410,12 @@ def predict_clutter_sweep(
     model.eval()
     dev = torch.device(device)
     tex = textures if textures is not None else extract_dualpol_textures(sweep)
-    feats = features if features is not None else build_clutter_features_from_sweep(sweep)
+    if features is not None:
+        feats = features
+    elif getattr(model, "in_channels", 10) == len(CLUTTER_V2_INPUT_CHANNELS):
+        feats = build_clutter_v2_features_from_sweep(sweep)
+    else:
+        feats = build_clutter_features_from_sweep(sweep)
 
     x = torch.from_numpy(feats[None, ...].astype(np.float32)).to(dev)
     amp_dtype = torch.bfloat16 if (dev.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
@@ -866,9 +921,11 @@ def train_clutter_model(
 
 
 def load_clutter_checkpoint(ckpt_path: Path, device: torch.device | str = "cpu") -> PolarClutterUNet:
-    """Reload a saved PolarClutterUNet checkpoint."""
+    """Reload a saved `PolarClutterUNet` or `PolarClutterUNetV2` checkpoint."""
     payload = torch.load(ckpt_path, map_location=device, weights_only=False)
-    model = PolarClutterUNet(**payload["model_kwargs"]).to(device)
+    cls_name = payload.get("model_class", "PolarClutterUNet")
+    model_cls = PolarClutterUNetV2 if cls_name == "PolarClutterUNetV2" else PolarClutterUNet
+    model = model_cls(**payload["model_kwargs"]).to(device)
     model.load_state_dict(payload["state_dict"])
     model.eval()
     return model
