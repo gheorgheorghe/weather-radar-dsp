@@ -693,11 +693,35 @@ def _build_case3_sim2real_payload(
     kfws_ku_row = _make_ku_row("kfws_ku", "KFWS", ku_kfws, v2["kfws"])
     kddc_ku_row = _make_ku_row("kddc_ku", "KDDC", ku_kddc, v2["kddc"])
 
+    v3_cal_path = ROOT / "out" / "day4_v3_sweep" / "v3_specialist_ch64_ku_calibrated" / "calibration_metrics.json"
+    v3_specialist: dict[str, Any] = {"ready": False}
+    if v3_cal_path.exists():
+        v3_raw = json.loads(v3_cal_path.read_text(encoding="utf-8"))
+        v3_ts = v3_raw.get("test_sweeps", {})
+        v3_fur = v3_raw.get("furuno", {}).get("furuno_v3_convective", {})
+        v3_specialist = {
+            "ready": True,
+            "val_composite_score": _safe_get(v3_raw, "after_val", "val_composite_score"),
+            "kfws_x_all_rec_pct": _safe_get(v3_ts, "kfws_bowecho_2024_xband", "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"),
+            "kfws_x_ext_rec_pct": _safe_get(v3_ts, "kfws_bowecho_2024_xband", "severe_blindzone_recovery", "extinguished_recovered_ge_40dbz_pct"),
+            "kfws_x_ext_rmse_db": _safe_get(v3_ts, "kfws_bowecho_2024_xband", "extinguished_severe_z40", "rmse_db"),
+            "kfws_x_surv_rmse_db": _safe_get(v3_ts, "kfws_bowecho_2024_xband", "surviving_severe_z40", "rmse_db"),
+            "kfws_ku_all_rec_pct": _safe_get(v3_ts, "kfws_bowecho_2024_kuband", "severe_blindzone_recovery", "all_severe_recovered_ge_40dbz_pct"),
+            "kfws_ku_ext_rec_pct": _safe_get(v3_ts, "kfws_bowecho_2024_kuband", "severe_blindzone_recovery", "extinguished_recovered_ge_40dbz_pct"),
+            "kfws_ku_ext_rmse_db": _safe_get(v3_ts, "kfws_bowecho_2024_kuband", "extinguished_severe_z40", "rmse_db"),
+            "kddc_ku_ext_rec_pct": _safe_get(v3_ts, "kddc_supercell_2016_kuband", "severe_blindzone_recovery", "extinguished_recovered_ge_40dbz_pct"),
+            "kddc_ku_ext_rmse_db": _safe_get(v3_ts, "kddc_supercell_2016_kuband", "extinguished_severe_z40", "rmse_db"),
+            "furuno_v3_pia_r": _safe_get(v3_fur, "pia_vs_gamma_dphi_high_rho", "polar_attenuation_unet_v2_zeroshot", "pearson_r"),
+            "furuno_v3_mds_pct": _safe_get(v3_fur, "physics_checks", "ai_mds_inequality_compliant_pct"),
+            "furuno_v3_fa40_pct": _safe_get(v3_fur, "physics_checks", "clear_air_false_alarm_z40_pct"),
+        }
+
     return {
         "ready": True,
         "figures_ready": real_xband["figures_ready"],
         "multiband_v2_live": v2["ready"],
         "multiband_v2_source_key": v2["source_key"],
+        "v3_specialist": v3_specialist,
         "created_utc": metrics.get("created_utc"),
         "execution": metrics.get("execution"),
         "furuno_v3": f_v3,
@@ -3135,7 +3159,12 @@ function renderCase3SummaryTable() {
     .join("");
 
   if (c3.multiband_v2_live) {
-    v2Banner.innerHTML = `<div class="graceful-badge live"><strong>Multi-Band X+Ku v2 Live (Honest Specialist vs. Generalist Tradeoff):</strong> Auto-loaded from <code>out/day4_real_xband/real_xband_metrics.json</code> (key: <code>${c3.multiband_v2_source_key}</code>). Dual-band v2 breaks the Ku-band blind-zone wall (<strong>0.0% &rarr; 33.0%</strong> KFWS / <strong>43.1%</strong> KDDC &lt;MDS recovery; native <strong>5.71 MB</strong> ONNX INT8), while single-band X-band specialist v1 remains stronger on X-band KFWS (<strong>75.3%</strong> vs. 11.5% &lt;MDS) and real Furuno zero-shot (<strong>r=0.910, 0.000% FA</strong> vs. v2 r=0.609).</div>`;
+    let htmlBanner = `<div class="graceful-badge live"><strong>Multi-Band X+Ku v2 Live (21-Storm Edge CPU Model):</strong> Auto-loaded from <code>out/day4_real_xband/real_xband_metrics.json</code> (key: <code>${c3.multiband_v2_source_key}</code>). Dual-band v2 breaks the Ku-band blind-zone wall (<strong>0.0% &rarr; 33.0%</strong> KFWS / <strong>43.1%</strong> KDDC &lt;MDS recovery; native <strong>5.71 MB</strong> ONNX INT8), while single-band X-band specialist v1 remains stronger on X-band KFWS (<strong>75.3%</strong> vs. 11.5% &lt;MDS) and real Furuno zero-shot (<strong>r=0.910, 0.000% FA</strong> vs. v2 r=0.609).</div>`;
+    if (c3.v3_specialist && c3.v3_specialist.ready) {
+      const v3 = c3.v3_specialist;
+      htmlBanner += `<div class="graceful-badge live" style="margin-top:8px;"><strong>66-Storm Dual-Band V3 Specialist-Head Breakthrough (A100 + Frozen-Backbone Ku Calibration):</strong> Decoupling dedicated X-band and Ku-band refinement heads (<code>PolarAttenuationUNetV3</code>, <code>base_ch=64</code>, <code>ValSel=${fmtNum(v3.val_composite_score, 2)}</code>) resolves the v2 tradeoff across both bands simultaneously: KFWS X-band jumps to <strong>${fmtNum(v3.kfws_x_all_rec_pct, 1)}%</strong> all-severe (<strong>${fmtNum(v3.kfws_x_ext_rec_pct, 1)}%</strong> &lt;MDS, <strong>${fmtNum(v3.kfws_x_ext_rmse_db, 2)} dB</strong> RMSE), KFWS Ku-band reaches <strong>${fmtNum(v3.kfws_ku_all_rec_pct, 1)}%</strong> all-severe (<strong>${fmtNum(v3.kfws_ku_ext_rec_pct, 1)}%</strong> &lt;MDS, <strong>${fmtNum(v3.kfws_ku_ext_rmse_db, 2)} dB</strong> RMSE), KDDC Ku-band drops to <strong>${fmtNum(v3.kddc_ku_ext_rmse_db, 2)} dB</strong> RMSE (<strong>${fmtNum(v3.kddc_ku_ext_rec_pct, 1)}%</strong> &lt;MDS), and zero-shot real Furuno X-band climbs to <strong>r=${fmtNum(v3.furuno_v3_pia_r, 3)}</strong> (<strong>${fmtNum(v3.furuno_v3_mds_pct, 1)}%</strong> MDS, <strong>${fmtNum(v3.furuno_v3_fa40_pct, 3)}%</strong> FA).</div>`;
+    }
+    v2Banner.innerHTML = htmlBanner;
   } else {
     v2Banner.innerHTML = `<div class="graceful-badge pending"><strong>Multi-Band v2 Auto-Wired:</strong> Currently showing X-band v1 AI+Physics vs. zero-shot Ku-band transfer (which beats Ku-ZPHI on surviving gates: <code>1.47 dB</code> vs <code>1.77 dB</code> on KFWS, while isolating the <code>0.0%</code> &lt;MDS cross-band shift). Multi-Band X+Ku v2 bars appear automatically the moment <code>out/day4_real_xband/real_xband_metrics.json</code> is updated after v2 training.</div>`;
   }

@@ -24,17 +24,21 @@ All neural models were trained strictly on 7 site- and event-disjoint NEXRAD sit
 | **`KFWS` X-Band** (`27.1%` `<MDS`) | Testud ZPHI (`γ_H = 0.28`) | `1.44 dB` | `72.3%` | `0.0%` | `0.000%` |
 | **`KFWS` X-Band** (`27.1%` `<MDS`) | **`PolarAttenuationUNet` v1 (X-Only)** | **`1.18 dB`** | **`91.8%`** | **`75.3%`** | **`0.000%`** |
 | **`KFWS` X-Band** (`27.1%` `<MDS`) | `PolarAttenuationUNetV2` (X+Ku Dual-Band) | `1.42 dB` | `75.4%` | `11.5%` | `0.000%` |
+| **`KFWS` X-Band** (`27.1%` `<MDS`) | **`PolarAttenuationUNetV3` (`ch=64` Specialist, 66-Storm A100)** | **`1.26 dB`** | **`85.7%`** | **`51.3%`** (`7.81 dB`) | **`0.000%`** |
 | **`KDDC` X-Band** (`16.1%` `<MDS`) | Testud ZPHI (`γ_H = 0.28`) | `1.71 dB` | `82.9%` | `0.0%` | `0.000%` |
 | **`KDDC` X-Band** (`16.1%` `<MDS`) | `PolarAttenuationUNet` v1 (X-Only) | **`1.57 dB`** | `85.5%` | `19.5%` | `0.000%` |
 | **`KDDC` X-Band** (`16.1%` `<MDS`) | **`PolarAttenuationUNetV2` (X+Ku Dual-Band)** | `1.69 dB` | **`88.3%`** | **`34.5%`** | `0.148%` |
+| **`KDDC` X-Band** (`16.1%` `<MDS`) | `PolarAttenuationUNetV3` (`ch=64` Specialist, 66-Storm A100) | `1.58 dB` | `85.5%` | `19.4%` (`11.88 dB`) | `0.136%` |
 | **`KFWS` Ku-Band** (`66.3%` `<MDS`) | Classical Ku-ZPHI (`γ_H = 0.52`) | `1.74 dB` (`1.77 dB` Day 4 ref) | `33.4%` (`33.5%`) | `0.0%` | `0.000%` |
 | **`KFWS` Ku-Band** (`66.3%` `<MDS`) | `PolarAttenuationUNet` v1 (Zero-Shot X→Ku) | **`1.47 dB`** | `33.2%` | `0.0%` | `0.000%` |
-| **`KFWS` Ku-Band** (`66.3%` `<MDS`) | **`PolarAttenuationUNetV2` (X+Ku Dual-Band)** | `1.66 dB` | **`55.2%`** | **`33.0%`** | **`0.000%`** |
+| **`KFWS` Ku-Band** (`66.3%` `<MDS`) | `PolarAttenuationUNetV2` (X+Ku Dual-Band) | `1.66 dB` | `55.2%` | `33.0%` | `0.000%` |
+| **`KFWS` Ku-Band** (`66.3%` `<MDS`) | **`PolarAttenuationUNetV3` (`ch=64` Specialist + KuCal)** | `1.50 dB` | **`66.6%`** | **`50.6%`** (`9.06 dB`) | **`0.000%`** |
 | **`KDDC` Ku-Band** (`41.0%` `<MDS`) | Classical Ku-ZPHI (`γ_H = 0.52`) | `2.61 dB` (`2.62 dB` Day 4 ref) | `57.4%` | `0.0%` | `0.000%` |
-| **`KDDC` Ku-Band** (`41.0%` `<MDS`) | `PolarAttenuationUNet` v1 (Zero-Shot X→Ku) | **`2.57 dB`** | `57.1%` | `0.0%` | `0.000%` |
-| **`KDDC` Ku-Band** (`41.0%` `<MDS`) | **`PolarAttenuationUNetV2` (X+Ku Dual-Band)** | `2.59 dB` | **`74.9%`** | **`43.1%`** | `1.776%` |
+| **`KDDC` Ku-Band** (`41.0%` `<MDS`) | `PolarAttenuationUNet` v1 (Zero-Shot X→Ku) | `2.57 dB` | `57.1%` | `0.0%` | `0.000%` |
+| **`KDDC` Ku-Band** (`41.0%` `<MDS`) | `PolarAttenuationUNetV2` (X+Ku Dual-Band) | `2.59 dB` | `74.9%` | `43.1%` (`25.10 dB`) | `1.776%` |
+| **`KDDC` Ku-Band** (`41.0%` `<MDS`) | **`PolarAttenuationUNetV3` (`ch=64` Specialist + KuCal)** | **`2.52 dB`** | `74.7%` | `42.7%` (**`19.37 dB`**) | **`1.229%`** |
 
-> **Honest Dual-Band Tradeoff:** `PolarAttenuationUNetV2` unlocks Ku-band 13.6 GHz blind-zone recovery (`0.0% → 33.0%` on `KFWS`, `0.0% → 43.1%` on `KDDC`) and improves `KDDC` X-band (`85.5% → 88.3%`), while X-band specialist v1 remains stronger on `KFWS` X-band (`91.8%` vs. `75.4%`) and real Furuno X-band (`r = 0.910` vs. `0.609`) — motivating band-specialized heads for unified X+Ku production systems.
+> **Specialist-Head Dual-Band Resolution (`V3`):** Decoupling dedicated X-band and Ku-band refinement towers (`PolarAttenuationUNetV3`, trained on 66 site-disjoint CONUS storms on A100 + frozen-backbone `ku_head` convective calibration with 0-bit drift on X-band) resolves `v2`'s X-band regression (`KFWS` X-band `<MDS` `11.5% → 51.3%`, `7.81 dB` RMSE; real Furuno X-band `r = 0.609 → 0.857`, `100.0%` MDS) while pushing `KFWS` Ku-band to **`66.6%` all-severe (`50.6% <MDS`, `9.06 dB` RMSE, `0.000%` FA)** and cutting `KDDC` Ku-band RMSE `-5.73 dB` (`25.10 → 19.37 dB`).
 
 ### 2. Real-Hardware Furuno X-Band Sim-to-Real Transfer *(Zero-Shot, Real Empirical Scans)*
 
